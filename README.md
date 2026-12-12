@@ -74,45 +74,34 @@ Features are available only when the host reports their capability. Use the app 
 
 The theme follows the system one; you can also choose light or dark manually. The interface is in Russian and English: the language follows the system or is chosen in the app settings. Large font sizes are supported.
 
-<picture><source media="(max-width: 767px)" srcset="docs/assets/dsh-mobile-screens-mobile.png"><img src="docs/assets/dsh-mobile-screens.png" alt="Three screens: chats from different projects, a Markdown reply while the agent is working, and choosing a project before a new chat."></picture>
+<picture><source media="(max-width: 767px)" srcset="docs/assets/dsh-mobile-screens-mobile.png"><img src="docs/assets/dsh-mobile-screens.png" alt="Three DSH Mobile 1.0 screens: project chats with the Working now section, Kotlin and diff syntax highlighting with offline voice input, and an agent question card."></picture>
 
-The screenshots were taken in the real app with synthetic demo data. They contain no real chats or connected models.
+The screenshots were taken on a real Android device in the built-in offline demo mode with synthetic data. They contain no real chats or connected models.
 
-## Screenshots
+## Screenshots (1.0)
 
-Historical 0.8 screenshots; the notification screen does not describe the 0.9 design, and the "Working now" section is not shown.
-
-![DSH Mobile 0.8](docs/images/0.8/hero.png)
-
-DSH Mobile 0.8: the agent works on your computer, and your chat with it is on your phone.
-
-![Chats from all projects](docs/images/0.8/chats.png)
-
-Chats from all DSH projects in one list.
-
-![A message while the agent is working](docs/images/0.8/steer.png)
-
-The agent is working and you add a message: to the queue, or “Steer” at the next step.
-
-![Attachments in a message](docs/images/0.8/attachments.png)
-
-Camera photos, gallery pictures and files – in one message to the agent.
-
-![Agent question](docs/images/0.8/question.png)
-
-An agent question: pick an option, write your own answer or skip it.
-
-![Chat menu](docs/images/0.8/menu.png)
-
-The ⋯ menu: renaming the chat and changing the model.
-
-![Image viewer](docs/images/0.8/viewer.png)
-
-An image from the chat in full screen: zoom in, share, save.
-
-![Notifications](docs/images/0.8/notifications.png)
-
-Notifications: the answer is ready, the agent has asked a question.
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/1.0/chats.png" width="320" alt="Chats list with Working now cards and pinned projects"><br>
+      <sub><b>Chats &amp; Working now.</b> Pinned project tabs, active task status and questions waiting for your decision.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/1.0/chat-code.png" width="320" alt="Syntax-highlighted Kotlin and diff code blocks with offline voice dictation button"><br>
+      <sub><b>Code, diff &amp; offline voice.</b> Built-in Kotlin/diff syntax highlighting, Markdown tables and the local <code>tinyasr</code> mic button.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/1.0/question.png" width="320" alt="Agent question card with Recommended badge and custom reply input"><br>
+      <sub><b>Agent questions.</b> Pick an option, type your own reply or skip — recommended choices are marked clearly.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/1.0/menu.png" width="320" alt="Chat overflow menu for renaming, switching model and searching in chat"><br>
+      <sub><b>Chat menu.</b> Rename the chat, switch the active model, search inside the conversation or refresh.</sub>
+    </td>
+  </tr>
+</table>
 
 ## How it works
 
