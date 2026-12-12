@@ -217,7 +217,7 @@ try {
     $permissions = @([regex]::Matches($badging, "(?m)^uses-permission: name='([^']+)'") | ForEach-Object { $_.Groups[1].Value })
     # CAMERA is optional and requested only for the local QR scan, never for pairing/import.
     # Notification, special-use FGS and boot-restore permissions serve only phone-task watches.
-    $allowedPermissions = @('android.permission.INTERNET', 'android.permission.CAMERA', 'android.permission.POST_NOTIFICATIONS',
+    $allowedPermissions = @('android.permission.INTERNET', 'android.permission.CAMERA', 'android.permission.RECORD_AUDIO', 'android.permission.POST_NOTIFICATIONS',
         'android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_SPECIAL_USE', 'android.permission.RECEIVE_BOOT_COMPLETED',
         'android.permission.ACCESS_NETWORK_STATE', "$package.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
     if ($permissions.Count -ne $allowedPermissions.Count -or @($permissions | Where-Object { $_ -cnotin $allowedPermissions }).Count -ne 0) {

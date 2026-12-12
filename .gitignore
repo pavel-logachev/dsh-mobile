@@ -45,3 +45,7 @@ Thumbs.db
 
 # Immutable versioned host builds mounted by the live DSH profile
 host/releases/
+
+# Native tinyasr build workspace (sources fetched by build.py, outputs staged to jniLibs/assets)
+native/tinyasr-android/build/
+native/tinyasr-android/target/

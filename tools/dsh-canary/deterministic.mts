@@ -57,8 +57,12 @@ export function createDeterministicAdapter(Base: typeof LlmAdapter) {
       // Runtime context is also model-visible as role=user. Select the actual
       // submitted user message (including caller-delivered subagent tasks), not
       // a later context projection; exact synthetic text admission stays below.
-      const user = options.messages.findLast(message => message.role === 'user' && message.source?.kind === 'user');
-      const text = user?.content.filter(block => block.type === 'text').map(block => block.text).join('') ?? '';
+      const user = options.messages.findLast(message => message.role === 'user' && (message.source?.kind === 'user' || message.source?.kind === 'agent-message'));
+      const textBlocks = user?.content.filter(block => block.type === 'text').map(block => block.text) ?? [];
+      const joined = textBlocks.join('');
+      const text = user?.source?.kind === 'agent-message' && textBlocks.length >= 2 && /^Agent .+ sent a message: $/.test(textBlocks[0])
+        ? textBlocks.slice(1).join('')
+        : joined;
       const kind = (Object.entries(PROMPTS).find(([, prompt]) => prompt === text)?.[0]) as Kind | undefined;
       assert.ok(kind !== undefined || this.serve && text === ANDROID_PROMPT, 'Only exact explicitly synthetic prompts are admitted');
       const key = kind ?? 'serve';

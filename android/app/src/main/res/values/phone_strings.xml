@@ -12,11 +12,9 @@
     <string name="mobile_attach_upload_failed">Upload failed</string>
     <string name="mobile_attach_fix_errors">Some attachments didn’t upload. Retry or remove them to send.</string>
     <string name="mobile_attach_images_limit">Attachment limit reached: %d. You can’t add more.</string>
-    <plurals name="mobile_attach_too_many"><item quantity="one">Not all were added: a message can have at most %d attachment</item><item quantity="other">Not all were added: a message can have at most %d attachments</item></plurals>
     <plurals name="mobile_attach_skipped_too_large"><item quantity="one">%1$d file not added: larger than %2$d MiB</item><item quantity="other">%1$d files not added: larger than %2$d MiB</item></plurals>
     <string name="mobile_attach_read_failed">Couldn’t read the file on this phone. Pick it again or choose another file.</string>
     <string name="mobile_attach_camera_unavailable">No camera app found. Choose a photo or file instead.</string>
-    <string name="mobile_attach_image_blocked">This chat’s model can’t accept this image</string>
     <string name="mobile_image_model_unsupported">This model doesn’t accept images</string>
     <string name="mobile_image_change_model">Change model</string>
     <string name="mobile_send_steer">Steer</string>
@@ -40,17 +38,13 @@
     <string name="mobile_question_submit">Send answer</string>
     <string name="mobile_question_next">Next</string>
     <string name="mobile_question_prev">Previous question</string>
-    <string name="mobile_question_step">Question %1$d of %2$d</string>
-    <string name="mobile_question_unanswered">Answer every question before sending.</string>
     <string name="mobile_question_send_failed">Answer not sent. Your choices are saved — try again.</string>
     <string name="mobile_question_read_only">You can’t answer here: this phone isn’t allowed to run tasks in this project.</string>
     <string name="mobile_question_answer">Answer: %1$s</string>
-    <string name="mobile_question_answered_elsewhere">Answered on the computer</string>
     <string name="mobile_question_expired">The agent continued without an answer</string>
     <string name="mobile_question_skipped">Question skipped</string>
     <string name="mobile_waiting_answer">Agent is waiting for your answer</string>
     <string name="mobile_image_description">Image %1$d of %2$d, %3$s</string>
-    <plurals name="mobile_media_more"><item quantity="one">%1$d more image</item><item quantity="other">%1$d more images</item></plurals>
     <string name="mobile_media_retry">Load image again</string>
     <string name="mobile_file_open">Open file</string>
     <string name="mobile_file_unavailable">The file is no longer available on the computer</string>
@@ -77,7 +71,6 @@
     <string name="mobile_model_empty">No models are available on the computer.</string>
     <string name="mobile_model_change_failed">Couldn’t change the model.</string>
     <string name="mobile_model_unknown">Model not known yet</string>
-    <string name="mobile_attach_total_limit">Up to 200 MiB in total per message.</string>
     <string name="mobile_attach_too_large_total">Attachments total more than 200 MiB. Remove some to send.</string>
     <string name="mobile_rename_too_long">The title is too long. Shorten it.</string>
     <string name="mobile_retry_generic">Retry</string>

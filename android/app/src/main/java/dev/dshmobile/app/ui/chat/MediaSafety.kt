@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import dev.dshmobile.app.model.DraftAttachment
 import java.io.File
 import java.io.InputStream
@@ -67,7 +68,7 @@ internal object TemporaryMedia {
         file.delete()
     }
     fun cleanup(context: Context, drafts: Collection<DraftAttachment>, now: Long = System.currentTimeMillis()) {
-        val active = drafts.filter { it.temporary }.map { Uri.parse(it.uri).lastPathSegment }.toSet()
+        val active = drafts.filter { it.temporary }.map { it.uri.toUri().lastPathSegment }.toSet()
         directory(context).listFiles()?.forEach { file ->
             if (file.name.startsWith("share-") && now - file.lastModified() >= SHARE_TTL_MS ||
                 file.name.startsWith("camera-") && file.name !in active && now - file.lastModified() >= CAMERA_TTL_MS) delete(context, file)

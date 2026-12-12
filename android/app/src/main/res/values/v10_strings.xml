@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mobile_voice_start">Dictate task offline</string>
+    <string name="mobile_voice_finish">Finish dictation</string>
+    <string name="mobile_voice_preparing">Loading offline speech model…</string>
+    <string name="mobile_voice_finishing">Recognizing speech…</string>
+    <string name="mobile_voice_offline_tag">On-device · tinyasr</string>
+    <string name="mobile_voice_unavailable">Offline speech model isn’t available on this device.</string>
+    <string name="mobile_voice_mic_busy">Couldn’t access the microphone. Check if another app is using it.</string>
+    <string name="mobile_voice_empty">No speech detected. Try speaking closer to the microphone.</string>
+    <string name="mobile_voice_failed">Speech recognition failed. Try again.</string>
+    <string name="mobile_voice_permission_title">Microphone for offline dictation</string>
+    <string name="mobile_voice_permission_rationale">Voice dictation runs completely on this phone with the bundled tinyasr model. Audio stays in memory and is never sent to any server.</string>
+    <string name="mobile_voice_permission_settings">Microphone permission is disabled. Open app settings to allow voice input.</string>
+    <string name="mobile_voice_permission_allow">Allow microphone</string>
+
+    <string name="mobile_try_demo">Try interactive demo</string>
+    <string name="mobile_try_demo_hint">Explore chats, syntax-highlighted code, agent questions and voice dictation without a PC.</string>
+    <string name="mobile_demo_exit">Exit demo</string>
+    <string name="mobile_demo_exit_hint">Return to pairing to connect your real DeepSeek Harness host.</string>
+    <string name="mobile_demo_host_name">Demo PC (offline preview)</string>
+    <string name="mobile_demo_reply_done">Done. I checked the target files, verified the changes against tests and left a short summary above.</string>
+
+    <string name="mobile_pin_project">Pin project</string>
+    <string name="mobile_unpin_project">Unpin project</string>
+    <string name="mobile_unread_badge">New reply</string>
+    <string name="mobile_voice_section_title">On-device voice input</string>
+    <string name="mobile_voice_section_body">Powered by bundled Telegram tinyasr (en-ru-uk, GPL-3.0). Runs strictly offline on this phone — no cloud audio uploads.</string>
+    <string name="mobile_version_label">Version %1$s</string>
+</resources>

@@ -28,6 +28,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import dev.dshmobile.app.R
 import dev.dshmobile.app.model.*
 import dev.dshmobile.app.ui.MobileIcons
@@ -76,7 +78,7 @@ internal fun AttachmentPicker(onDismiss: () -> Unit, count: Int, onPick: (List<U
         onDismiss()
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) try { cameraText = cameraUri(context).toString(); take.launch(Uri.parse(cameraText!!)) } catch (_: Exception) { cameraFailed = true }
+        if (granted) try { cameraText = cameraUri(context).toString(); take.launch(cameraText!!.toUri()) } catch (_: Exception) { cameraFailed = true }
         else { cameraSettings = permanentlyDenied(); cameraFailed = !cameraSettings }
     }
     // Fully expanded and scrollable, so the permission card and its action are never cut off below the fold
@@ -89,9 +91,9 @@ internal fun AttachmentPicker(onDismiss: () -> Unit, count: Int, onPick: (List<U
                         0 -> photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         1 -> if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                             if (permanentlyDenied()) cameraSettings = true
-                            else { permissionHistory.edit().putBoolean("camera-requested", true).apply(); permission.launch(android.Manifest.permission.CAMERA) }
+                            else { permissionHistory.edit { putBoolean("camera-requested", true) }; permission.launch(android.Manifest.permission.CAMERA) }
                         }
-                            else try { cameraText = cameraUri(context).toString(); take.launch(Uri.parse(cameraText!!)) } catch (_: Exception) { cameraFailed = true }
+                            else try { cameraText = cameraUri(context).toString(); take.launch(cameraText!!.toUri()) } catch (_: Exception) { cameraFailed = true }
                         else -> files.launch(arrayOf("*/*"))
                     }
                 }, enabled = count < 20, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
@@ -113,7 +115,7 @@ internal fun AttachmentPicker(onDismiss: () -> Unit, count: Int, onPick: (List<U
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                     }
                     TextButton(onClick = {
-                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
                         cameraSettings = false
                     }, modifier = Modifier.align(Alignment.End).heightIn(min = ControlSize.TouchTarget).testTag("attachment_camera_settings"),
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
@@ -140,7 +142,7 @@ internal fun AttachmentChips(items: List<UploadState>, imagesBlocked: Boolean, o
             val context = LocalContext.current
             val bitmap by produceState<android.graphics.Bitmap?>(null, item.uri) {
                 if (image) value = withContext(Dispatchers.IO) { runCatching {
-                    decodeBoundedImage({ context.contentResolver.openInputStream(Uri.parse(item.uri)) ?: error("unavailable") }, 256).bitmap
+                    decodeBoundedImage({ context.contentResolver.openInputStream(item.uri.toUri()) ?: error("unavailable") }, 256).bitmap
                 }.getOrNull() }
             }
             val label = if (state.error) stringResource(R.string.mobile_attach_retry, item.name) else if (state.uploading && state.progress < 0) stringResource(R.string.mobile_attach_pending, item.name) else if (state.uploading) stringResource(R.string.mobile_attach_uploading, item.name, state.progress) else fileMeta(context, item.name, item.size)

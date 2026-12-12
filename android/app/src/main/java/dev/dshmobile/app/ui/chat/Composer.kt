@@ -29,6 +29,10 @@ import dev.dshmobile.app.ui.theme.LocalMobileColors
 import dev.dshmobile.app.ui.theme.Motion
 import dev.dshmobile.app.ui.theme.motionEnabled
 import androidx.compose.animation.AnimatedVisibility
+import dev.dshmobile.app.voice.VoiceMicButton
+import dev.dshmobile.app.voice.VoiceRecordingPanel
+import dev.dshmobile.app.voice.appendDictatedText
+import dev.dshmobile.app.voice.rememberVoiceDictation
 
 @Composable
 internal fun Composer(state: MobileState, model: MobileViewModel, onCancel: () -> Unit, onModels: () -> Unit = {}) {
@@ -44,6 +48,9 @@ internal fun Composer(state: MobileState, model: MobileViewModel, onCancel: () -
     val keyboardOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val inputEnabled = canEditDraft(state, model.interactionBlocked)
     val motion = motionEnabled
+    val voice = rememberVoiceDictation(session) { dictated ->
+        model.updateDraft(appendDictatedText(model.editorDraft, dictated))
+    }
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -58,6 +65,7 @@ internal fun Composer(state: MobileState, model: MobileViewModel, onCancel: () -
                 PendingDelivery(if (state.capabilities?.queue == true) state.copy(acceptedPrompts = state.acceptedPrompts.filter { p -> state.snapshot?.pendingQueue.orEmpty().none { q -> q.requestId == p.requestId } }) else state, model)
             }
             if (state.snapshot != null) {
+                VoiceRecordingPanel(voice, Modifier.padding(horizontal = 4.dp))
                 if (draftSize > 32_768) ErrorText("invalid_text", Modifier.padding(horizontal = 8.dp))
                 if (imagesBlocked) Row(Modifier.fillMaxWidth().background(LocalMobileColors.current.warningContainer, RoundedCornerShape(14.dp)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.mobile_image_model_unsupported), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = LocalMobileColors.current.warning)
@@ -75,6 +83,9 @@ internal fun Composer(state: MobileState, model: MobileViewModel, onCancel: () -
                             AttachmentChips(held[0], imagesBlocked, { id -> session?.let { model.phone.remove(it, id) } }, { id -> session?.let { model.phone.retry(it, id) } })
                         }
                     }) {
+                    if (voice.isSupported && inputEnabled) {
+                        VoiceMicButton(voice, enabled = inputEnabled)
+                    }
                     // Secondary Stop retains ChatScreen's existing confirmation callback.
                     // Stop is the tonal twin of Send: same 40dp disc in a 48dp target, filled only by the surface tone.
                     if (running) FilledTonalIconButton(onClick = onCancel, enabled = canCancel(state) && !model.interactionBlocked, shape = CircleShape,

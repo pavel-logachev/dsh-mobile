@@ -102,6 +102,23 @@ object MobileIcons {
             lineTo(7f, 8f); curveTo(7f, 7.4f, 7.4f, 7f, 8f, 7f); close()
         }
     }.build()
+    val Mic = outline("Mic") {
+        moveTo(12f, 3f); curveTo(13.66f, 3f, 15f, 4.34f, 15f, 6f); lineTo(15f, 11f)
+        curveTo(15f, 12.66f, 13.66f, 14f, 12f, 14f); curveTo(10.34f, 14f, 9f, 12.66f, 9f, 11f)
+        lineTo(9f, 6f); curveTo(9f, 4.34f, 10.34f, 3f, 12f, 3f); close()
+        moveTo(19f, 10f); lineTo(19f, 11f); curveTo(19f, 14.87f, 15.87f, 18f, 12f, 18f)
+        curveTo(8.13f, 18f, 5f, 14.87f, 5f, 11f); lineTo(5f, 10f)
+        moveTo(12f, 18f); lineTo(12f, 21f); moveTo(8f, 21f); lineTo(16f, 21f)
+    }
+    val Pin = outline("Pin") {
+        moveTo(15f, 4f); lineTo(20f, 9f); lineTo(18f, 11f); lineTo(14.5f, 10.5f)
+        lineTo(10.5f, 14.5f); lineTo(12f, 18f); lineTo(10f, 20f); lineTo(7f, 17f)
+        lineTo(3f, 21f); moveTo(7f, 17f); lineTo(4f, 14f); lineTo(6f, 12f)
+        lineTo(9.5f, 13.5f); lineTo(13.5f, 9.5f); lineTo(13f, 6f); close()
+    }
+    val Play = outline("Play") {
+        moveTo(7f, 5f); lineTo(19f, 12f); lineTo(7f, 19f); close()
+    }
     val Mark = outline("DSH") {
         moveTo(9f, 4f); lineTo(3f, 10f); lineTo(9f, 16f); moveTo(15f, 8f); lineTo(21f, 14f); lineTo(15f, 20f)
         moveTo(14f, 3f); lineTo(10f, 21f)

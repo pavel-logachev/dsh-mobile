@@ -8,6 +8,7 @@ import dev.dshmobile.app.ui.theme.Motion
 import dev.dshmobile.app.ui.theme.motionEnabled
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -31,6 +32,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -54,7 +56,16 @@ internal fun ChatListScreen(state: MobileState, query: String, onQuery: (String)
     onSelect: (String) -> Unit, onNewChat: () -> Unit, onSettings: () -> Unit, onConnection: () -> Unit, onRefresh: () -> Unit,
     interactionBlocked: Boolean, pendingDelivery: @Composable () -> Unit) {
     val sessions = state.sessions // Disk index is presentation only; connection still gates all host actions.
-    val projects = remember(state.workspaces, sessions) { projectSummaries(state.workspaces, sessions) }
+    val context = LocalContext.current
+    val uiPrefs = remember(context) { HomeUiPrefs(context) }
+    var pinnedIds by remember(uiPrefs) { mutableStateOf(uiPrefs.pinnedProjects()) }
+    val seenMap = remember(uiPrefs, sessions) { uiPrefs.snapshotSeen(sessions.map { it.id }) }
+    val haptic = dev.dshmobile.app.ui.chat.rememberActionHaptic()
+    val rawProjects = remember(state.workspaces, sessions) { projectSummaries(state.workspaces, sessions) }
+    val projects = remember(rawProjects, pinnedIds) {
+        val (pinned, rest) = rawProjects.partition { it.workspace.id in pinnedIds }
+        pinned + rest
+    }
     val visible = remember(sessions, query, projectId) { filterSessions(sessions, projectId, query) }
     val locale = LocalConfiguration.current.locales[0]
     val now = remember(visible, locale, state.lastSyncedAt) { System.currentTimeMillis() }
@@ -124,8 +135,16 @@ internal fun ChatListScreen(state: MobileState, query: String, onQuery: (String)
                                 contentPadding = PaddingValues(horizontal = Spacing.Gutter - Spacing.M)) {
                                 item(key = LazyItemKeys.ALL_PROJECTS) { ProjectTab(stringResource(R.string.mobile_all_projects), projectId == null, "project_all") { onProject(null) } }
                                 items(projects, key = { LazyItemKeys.project(it.workspace.id) }) { project ->
-                                    ProjectTab(stringResource(R.string.mobile_project_filter, project.workspace.name, project.chatCount), projectId == project.workspace.id,
-                                        "project_filter_${project.workspace.id}") { onProject(project.workspace.id) }
+                                    val isPinned = project.workspace.id in pinnedIds
+                                    ProjectTab(
+                                        label = stringResource(R.string.mobile_project_filter, project.workspace.name, project.chatCount),
+                                        selected = projectId == project.workspace.id,
+                                        tag = "project_filter_${project.workspace.id}",
+                                        pinned = isPinned,
+                                        pinLabel = stringResource(if (isPinned) R.string.mobile_unpin_project else R.string.mobile_pin_project),
+                                        onTogglePin = { haptic(); pinnedIds = uiPrefs.togglePin(project.workspace.id) },
+                                        onClick = { onProject(project.workspace.id) },
+                                    )
                                 }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -160,11 +179,15 @@ internal fun ChatListScreen(state: MobileState, query: String, onQuery: (String)
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         items(group.sessions, key = { LazyItemKeys.session(it.id) }, contentType = { "session" }) { session ->
+                            val seenAt = seenMap[session.id] ?: 0L
+                            val unread = seenAt > 0L && session.updatedAt > seenAt && !session.running && !session.waitingForAnswer
                             SessionRow(session, workspaceName(state, session.workspaceId),
                                 timestamp = sessionTimestamp(session.updatedAt, group.section, now, locale = locale),
                                 readOnly = !session.canExecute || state.workspaces.none { it.id == session.workspaceId && it.canExecute },
                                 enabled = !interactionBlocked && state.connection in listOf(ConnectionState.ONLINE, ConnectionState.SYNCING, ConnectionState.OFFLINE),
-                                onClick = { onSelect(session.id) },
+                                highlighted = group.section == DateSection.WORKING,
+                                unread = unread,
+                                onClick = { uiPrefs.markSeen(session.id, session.updatedAt); onSelect(session.id) },
                                 modifier = Modifier.animateItem(fadeInSpec = itemFade, placementSpec = itemPlacement, fadeOutSpec = itemFade))
                         }
                     }
@@ -224,30 +247,52 @@ internal fun sessionWorkLabel(session: SessionSummary, main: String, subagents: 
 
 /** Text tab with an underline; selection semantics stay native for TalkBack and tests. */
 @Composable
-private fun ProjectTab(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+private fun ProjectTab(label: String, selected: Boolean, tag: String, pinned: Boolean = false, pinLabel: String? = null,
+    onTogglePin: (() -> Unit)? = null, onClick: () -> Unit) {
     val ink = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     val line = MaterialTheme.colorScheme.onSurface
     // The underline is drawn, not laid out, so the tab hugs its label instead of growing to the max width.
-    Box(Modifier.widthIn(max = 280.dp).heightIn(min = 48.dp).clip(MaterialTheme.shapes.small).selectable(selected = selected, role = Role.Tab, onClick = onClick)
+    val clickModifier = if (onTogglePin != null) {
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onTogglePin, onLongClickLabel = pinLabel)
+            .semantics { this.selected = selected; role = Role.Tab }
+    } else {
+        Modifier.selectable(selected = selected, role = Role.Tab, onClick = onClick)
+    }
+    Row(Modifier.widthIn(max = 280.dp).heightIn(min = 48.dp).clip(MaterialTheme.shapes.small).then(clickModifier)
         .padding(horizontal = 12.dp).testTag(tag)
         .drawBehind { if (selected) drawRoundRect(line, topLeft = Offset(0f, size.height - 2.dp.toPx()), size = Size(size.width, 2.dp.toPx()), cornerRadius = CornerRadius(1.dp.toPx())) },
-        contentAlignment = Alignment.Center) {
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (pinned) Icon(MobileIcons.Pin, null, Modifier.size(12.dp), tint = ink)
         Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun SessionRow(session: SessionSummary, project: String, timestamp: String, readOnly: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun SessionRow(session: SessionSummary, project: String, timestamp: String, readOnly: Boolean, enabled: Boolean,
+    onClick: () -> Unit, modifier: Modifier = Modifier, highlighted: Boolean = false, unread: Boolean = false) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val accents = LocalMobileColors.current
     val work = sessionWorkLabel(session, stringResource(R.string.mobile_working),
         stringResource(R.string.mobile_subagents_working, session.runningSubagents), stringResource(R.string.mobile_subagents_count, session.runningSubagents), stringResource(R.string.mobile_waiting_for_answer))
     val readOnlyLabel = if (readOnly) stringResource(R.string.mobile_read_only) else null
     // The status is what the user must read, so it is never the part that gets cut: the project (with the
     // read-only note) yields first, and when even that leaves no room the status takes its own line.
     val lead = listOfNotNull(project, readOnlyLabel).joinToString(" · ")
-    val statusColor = if (session.waitingForAnswer) LocalMobileColors.current.warning else muted
-    Row(modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(enabled = enabled, onClick = onClick)
-        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp).testTag("session_${session.id}"),
+    val statusColor = if (session.waitingForAnswer) accents.warning else muted
+    val cardShape = RoundedCornerShape(14.dp)
+    val rowModifier = if (highlighted) {
+        val borderColor = if (session.waitingForAnswer) accents.warning.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(cardShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow, cardShape)
+            .border(1.dp, borderColor, cardShape)
+            .heightIn(min = 64.dp).clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
+    } else {
+        modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(enabled = enabled, onClick = onClick)
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp)
+    }
+    Row(rowModifier.testTag("session_${session.id}"),
         horizontalArrangement = Arrangement.spacedBy(Spacing.M), verticalAlignment = Alignment.Top) {
         // One fixed cell, centred on the first title line (22sp line height × font scale), so running and idle rows share a left edge.
         val titleLine = with(LocalDensity.current) { MaterialTheme.typography.titleMedium.lineHeight.toDp() }
@@ -262,14 +307,15 @@ private fun SessionRow(session: SessionSummary, project: String, timestamp: Stri
                     // Waiting is the one status that asks for the user: the amber status hue, as on the chat's activity row.
                     RowStatus.WAITING -> WaitingGlyph(waitingLabel)
                     RowStatus.WORKING -> Spinner(size = ControlSize.StatusGlyph, strokeWidth = ControlSize.StatusStroke)
-                    RowStatus.IDLE -> IdleRing()
+                    RowStatus.IDLE -> if (unread) StatusDot(accents.success, Modifier.semantics { contentDescription = "" }) else IdleRing()
                 }
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(session.title.ifBlank { stringResource(R.string.mobile_untitled) }, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium,
                 color = if (enabled) MaterialTheme.colorScheme.onSurface else muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            SessionMeta(lead, work, statusColor, timestamp, muted)
+            SessionMeta(lead, work ?: if (unread) stringResource(R.string.mobile_unread_badge) else null,
+                if (work != null) statusColor else accents.success, timestamp, muted)
         }
     }
 }

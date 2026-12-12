@@ -16,7 +16,7 @@ async function waitActive(deterministic, kind, run) {
   try {
     await Promise.race([
       new Promise(resolve => { started = value => { if (value === kind) resolve(); }; deterministic.events.on('started', started); }),
-      run.result.then(result => { throw new Error(`Synthetic ${kind} child settled before model start: ${result.stopReason}`); }),
+      run.result.then(result => { throw new Error(`Synthetic ${kind} child settled before model start: ${result.stopReason} (${result.error?.message ?? JSON.stringify(result)})`); }),
     ]);
   } finally { deterministic.events.off('started', started); }
 }
@@ -31,8 +31,10 @@ export async function subagentChecks(runtime, loader, projectRoot, cwd, observe 
   // notification is injected into it. The official manager still owns children.
   async function start(provider, parentAgent, kind, signal) {
     const label = `Synthetic canary ${provider}/${kind}`;
-    const run = await ctx.subagents.startActivation({ provider, label, signal, delivery: 'caller',
-      request: { parent: parentAgent, prompt: [{ type: 'text', text: PROMPTS[kind] }], maxDepth: 4 } });
+    const flatSpec = runtime.version.startsWith('0.2.2-') || runtime.version.startsWith('0.2.3-') || runtime.version.startsWith('0.3.');
+    const run = await ctx.subagents.startActivation(flatSpec
+      ? { provider, label, signal, delivery: 'caller', parent: parentAgent, prompt: [{ type: 'text', text: PROMPTS[kind] }], maxDepth: 4 }
+      : { provider, label, signal, delivery: 'caller', request: { parent: parentAgent, prompt: [{ type: 'text', text: PROMPTS[kind] }], maxDepth: 4 } });
     runs.push(run);
     await waitActive(deterministic, kind, run);
     const agent = ctx.agents.get(run.childId);
@@ -60,6 +62,10 @@ export async function subagentChecks(runtime, loader, projectRoot, cwd, observe 
       runningSubagentCounts: () => runningSubagentCounts(ctx.agents.list(), ctx.sessions.list()),
     });
     parent = await ctx.agents.create({ sessionId: `session-subagent-parent-${randomUUID()}`, meta: { cwd }, agentOptions: ctx.agentDefaultModel.currentSelection() });
+    // 0.2.2+ marks sessions without a turn/start as blank=true (hidden by GET /sessions); record one completed
+    // zero-LLM turn on parent so the idle parent represents an active conversation while still making 0 model calls.
+    parent.agent.session.append('turn/start', { turn: 1 });
+    parent.agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
     // No prompt on the main Agent: its status remains idle throughout child work.
     const { run: first } = await start('fork', parent.agent, 'cancel', active.signal);
     const watch = adapter.watch(parent.agent.id, active.signal)[Symbol.asyncIterator]();

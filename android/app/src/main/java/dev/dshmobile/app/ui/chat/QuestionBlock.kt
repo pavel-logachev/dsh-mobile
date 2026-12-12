@@ -24,8 +24,12 @@ import dev.dshmobile.app.ui.theme.ControlSize
 import dev.dshmobile.app.ui.theme.Spacing
 import dev.dshmobile.app.ui.theme.animateSize
 import dev.dshmobile.app.ui.theme.motionEnabled
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 
 /**
  * "Recommended" as a small framed tag under the option label (the same quiet frame as the demo
@@ -33,11 +37,13 @@ import androidx.compose.ui.draw.clip
  */
 @Composable
 private fun RecommendedMark() {
-    val tone = MaterialTheme.colorScheme.onSurface
-    Row(Modifier.border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.extraSmall).padding(start = Spacing.XS + Spacing.XXS, end = Spacing.S, top = Spacing.XXS, bottom = Spacing.XXS),
+    val accents = LocalMobileColors.current
+    Row(Modifier.background(accents.success.copy(alpha = 0.14f), MaterialTheme.shapes.extraSmall)
+        .border(1.dp, accents.success.copy(alpha = 0.4f), MaterialTheme.shapes.extraSmall)
+        .padding(start = Spacing.XS + Spacing.XXS, end = Spacing.S, top = Spacing.XXS, bottom = Spacing.XXS),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.XS)) {
-        Icon(MobileIcons.Check, null, Modifier.size(12.dp), tint = tone)
-        Text(stringResource(R.string.mobile_question_recommended), style = MaterialTheme.typography.labelMedium, color = tone)
+        Icon(MobileIcons.Check, null, Modifier.size(12.dp), tint = accents.success)
+        Text(stringResource(R.string.mobile_question_recommended), style = MaterialTheme.typography.labelMedium, color = accents.success)
     }
 }
 
@@ -54,11 +60,23 @@ internal fun QuestionBlock(pending: PendingQuestion, draft: QuestionAnswer?, rea
     var edited by remember(pending.callId) { mutableStateOf(false) }
     LaunchedEffect(draft) { if (!edited && draft != null) local = draft }
     val accents = LocalMobileColors.current
+    val haptic = rememberActionHaptic()
     if (expired || answered != null || skipped || !questionAnswerable(pending.state)) {
-        Row(Modifier.fillMaxWidth().testTag("question_record_${pending.callId}"), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (answered != null) MobileIcons.Check else MobileIcons.Clock, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
-            Column { Text(pending.questions.firstOrNull()?.question.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                Text(if (skipped) stringResource(R.string.mobile_question_skipped) else if (expired || !questionAnswerable(pending.state)) stringResource(R.string.mobile_question_expired) else stringResource(R.string.mobile_question_answer, answered?.answers.orEmpty().flatMap { it.selected + listOfNotNull(it.custom) }.joinToString(", ")), style = MaterialTheme.typography.bodyMedium) }
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth().testTag("question_record_${pending.callId}"),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (answered != null) MobileIcons.Check else MobileIcons.Clock, null, Modifier.size(16.dp),
+                    tint = if (answered != null) accents.success else MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(pending.questions.firstOrNull()?.question.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (skipped) stringResource(R.string.mobile_question_skipped) else if (expired || !questionAnswerable(pending.state)) stringResource(R.string.mobile_question_expired) else stringResource(R.string.mobile_question_answer, answered?.answers.orEmpty().flatMap { it.selected + listOfNotNull(it.custom) }.joinToString(", ")), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
         return
     }
@@ -71,18 +89,24 @@ internal fun QuestionBlock(pending: PendingQuestion, draft: QuestionAnswer?, rea
     }
     val previous = stringResource(R.string.mobile_question_prev)
     val enabled = !readOnly && !submitting
-    Column(Modifier.fillMaxWidth().testTag("question_${pending.callId}").semantics {
-        heading(); liveRegion = LiveRegionMode.Polite
-        customActions = if (step > 0) listOf(CustomAccessibilityAction(previous) { step--; true }) else emptyList()
-    }.animateSize(motionEnabled).pointerInput(step) {
-        var distance = 0f
-        detectHorizontalDragGestures(onDragStart = { distance = 0f }, onHorizontalDrag = { _, amount -> distance += amount }, onDragEnd = { if (distance > 80 && step > 0) step-- })
-    }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(MobileIcons.Question, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
-            Text(question.header.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().testTag("question_${pending.callId}").semantics {
+            heading(); liveRegion = LiveRegionMode.Polite
+            customActions = if (step > 0) listOf(CustomAccessibilityAction(previous) { step--; true }) else emptyList()
+        }.animateSize(motionEnabled).pointerInput(step) {
+            var distance = 0f
+            detectHorizontalDragGestures(onDragStart = { distance = 0f }, onHorizontalDrag = { _, amount -> distance += amount }, onDragEnd = { if (distance > 80 && step > 0) step-- })
+        },
+    ) {
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(MobileIcons.Question, null, Modifier.size(16.dp), tint = accents.warning); Spacer(Modifier.width(8.dp))
+            Text(question.header.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = accents.warning)
             if (pending.questions.size > 1) Text("${step + 1} / ${pending.questions.size}", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { contentDescription = "${step + 1} / ${pending.questions.size}" })
         }
         if (focusTarget) {
@@ -101,58 +125,71 @@ internal fun QuestionBlock(pending: PendingQuestion, draft: QuestionAnswer?, rea
             }, modifier = Modifier.fillMaxWidth(), update = { it.text = question.question })
         } else Text(question.question, style = MaterialTheme.typography.bodyLarge)
         question.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        Column(Modifier.selectableGroup()) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             question.options.forEachIndexed { index, option ->
                 val selected = option.label in answer.selected
                 val action = {
+                    haptic()
                     change(if (question.multiSelect) answer.copy(selected = if (selected) answer.selected - option.label else answer.selected + option.label)
                     else answer.copy(selected = listOf(option.label), custom = null))
                 }
                 val selection = if (question.multiSelect) Modifier.toggleable(selected, enabled, Role.Checkbox) { action() }
                     else Modifier.selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = action)
-                // Control and text column share a 12dp gutter; the control sits on the label's first line
-                // rather than floating in the middle of a tall multi-line option.
-                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).then(selection).heightIn(min = 48.dp).testTag("question_option_$index"),
-                    verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Spacing.M)) {
+                val optionShape = RoundedCornerShape(12.dp)
+                Row(Modifier.fillMaxWidth().clip(optionShape)
+                    .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer)
+                    .border(if (selected) 1.5.dp else 1.dp, if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant, optionShape)
+                    .then(selection).heightIn(min = 52.dp).padding(start = 6.dp, end = 12.dp, top = 4.dp, bottom = 4.dp).testTag("question_option_$index"),
+                    verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Spacing.S)) {
                     Box(Modifier.size(width = ControlSize.StatusCell + Spacing.XS, height = ControlSize.TouchTarget), contentAlignment = Alignment.Center) {
                         if (question.multiSelect) Checkbox(selected, null, enabled = enabled, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.onSurface, checkmarkColor = MaterialTheme.colorScheme.surface))
                         else RadioButton(selected, null, enabled = enabled, colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.onSurface))
                     }
-                    Column(Modifier.weight(1f).heightIn(min = ControlSize.TouchTarget).padding(vertical = Spacing.M, horizontal = 0.dp).padding(end = Spacing.S),
+                    Column(Modifier.weight(1f).heightIn(min = ControlSize.TouchTarget).padding(vertical = Spacing.S),
                         verticalArrangement = Arrangement.spacedBy(Spacing.XS, Alignment.CenterVertically)) {
                         Text(questionOptionDisplayLabel(option.label), style = MaterialTheme.typography.bodyLarge)
                         if (option.recommended) RecommendedMark()
                         option.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
                 }
             }
-            if (question.allowFreeText) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.M)) {
-                Box(Modifier.size(width = ControlSize.StatusCell + Spacing.XS, height = ControlSize.TouchTarget), contentAlignment = Alignment.Center) {
-                    if (question.multiSelect) Checkbox(!answer.custom.isNullOrBlank(), null, enabled = enabled)
-                    else RadioButton(!answer.custom.isNullOrBlank(), null, enabled = enabled)
+            if (question.allowFreeText) {
+                val customSelected = !answer.custom.isNullOrBlank()
+                val customShape = RoundedCornerShape(12.dp)
+                Row(Modifier.fillMaxWidth().clip(customShape)
+                    .background(if (customSelected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer)
+                    .border(if (customSelected) 1.5.dp else 1.dp, if (customSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant, customShape)
+                    .padding(start = 6.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.S)) {
+                    Box(Modifier.size(width = ControlSize.StatusCell + Spacing.XS, height = ControlSize.TouchTarget), contentAlignment = Alignment.Center) {
+                        if (question.multiSelect) Checkbox(customSelected, null, enabled = enabled)
+                        else RadioButton(customSelected, null, enabled = enabled)
+                    }
+                    TextField(answer.custom.orEmpty(), { change(answer.copy(custom = PhoneRules.boundedAnswerText(it).takeIf { text -> text.isNotEmpty() }, selected = if (question.multiSelect) answer.selected else emptyList())) },
+                        enabled = enabled, placeholder = { Text(stringResource(R.string.mobile_question_other_hint)) }, shape = customShape,
+                        modifier = Modifier.weight(1f).testTag("question_custom"), colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
                 }
-                TextField(answer.custom.orEmpty(), { change(answer.copy(custom = PhoneRules.boundedAnswerText(it).takeIf { text -> text.isNotEmpty() }, selected = if (question.multiSelect) answer.selected else emptyList())) },
-                    enabled = enabled, placeholder = { Text(stringResource(R.string.mobile_question_other_hint)) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f).testTag("question_custom"), colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer, focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent, unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent))
             }
         }
         if (error) PhoneError(stringResource(R.string.mobile_question_send_failed))
         if (readOnly) Text(stringResource(R.string.mobile_question_read_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else {
             val selected = PhoneRules.validAnswer(pending.copy(questions = listOf(question)), QuestionAnswer(listOf(answer)))
-            Button(onClick = { if (step < pending.questions.lastIndex) step++ else if (PhoneRules.validAnswer(pending, local, skipSupported)) onSubmit(local) },
+            Button(onClick = { haptic(); if (step < pending.questions.lastIndex) step++ else if (PhoneRules.validAnswer(pending, local, skipSupported)) onSubmit(local) },
                 enabled = selected && !submitting && (step < pending.questions.lastIndex || online), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("question_submit"),
                 colors = ButtonDefaults.buttonColors(containerColor = accents.action, contentColor = accents.onAction)) {
                 if (submitting) { Spinner(size = 16.dp); Spacer(Modifier.width(8.dp)) }
                 Text(stringResource(if (step < pending.questions.lastIndex) R.string.mobile_question_next else R.string.mobile_question_submit))
             }
-            if (skipSupported) TextButton(onClick = {
-                if (pending.questions.size > 1 && step < pending.questions.lastIndex) { change(AnswerItem(question.id, emptyList())); step++ }
-                else if (pending.questions.size > 1) { change(AnswerItem(question.id, emptyList())); onSubmit(local) }
-                else onSkip()
-            }, enabled = online && !submitting, modifier = Modifier.testTag("question_skip")) { Text(stringResource(R.string.mobile_question_skip)) }
-            if (step > 0) TextButton(onClick = { step-- }, enabled = !submitting, modifier = Modifier.testTag("question_previous")) { Text(previous) }
+            if (skipSupported || step > 0) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                if (step > 0) TextButton(onClick = { step-- }, enabled = !submitting, modifier = Modifier.testTag("question_previous")) { Text(previous) } else Spacer(Modifier.width(1.dp))
+                if (skipSupported) TextButton(onClick = {
+                    if (pending.questions.size > 1 && step < pending.questions.lastIndex) { change(AnswerItem(question.id, emptyList())); step++ }
+                    else if (pending.questions.size > 1) { change(AnswerItem(question.id, emptyList())); onSubmit(local) }
+                    else onSkip()
+                }, enabled = online && !submitting, modifier = Modifier.testTag("question_skip")) { Text(stringResource(R.string.mobile_question_skip)) }
+            }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
     }
 }

@@ -120,7 +120,9 @@ private fun CopyButton(message: ChatMessage, label: String, onCopy: (String) -> 
 
 @Composable
 private fun MessageMenu(expanded: Boolean, onDismiss: () -> Unit, labels: Map<MessageAction, String>, perform: (MessageAction) -> Unit) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 6.dp) {
         messageActions.forEach { action -> DropdownMenuItem(text = { Text(labels.getValue(action)) }, onClick = { perform(action) }) }
     }
 }

@@ -175,6 +175,8 @@ const KNOWN_LOG_TYPES = new Set([
   // rc.4/rc.5 (identical server packages) non-surface durable facts: preserve cursor, never expose cwd/job metadata.
   'working-directory/change', 'job/registered', 'job/settled',
   'web/deepseek-search-llm-request', 'workspace/changes',
+  // 0.2.2 / 0.2.3 / 0.3.0 non-surface durable facts: preserve cursor, never expose workspace host or card payloads.
+  'team/mode', 'action-cards/decision', 'workspace-root/change',
 ]);
 const WAIT_NOTICE = 'A question or approval needs attention in DSH on the desktop. Mobile answers are not supported.';
 const UNKNOWN_NOTICE = 'This DSH history contains an unsupported event. Open the desktop to view the authoritative conversation.';

@@ -3,6 +3,7 @@ package dev.dshmobile.app.ui
 import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -325,7 +326,7 @@ class MobileViewModel @JvmOverloads constructor(application: Application,
     private val notificationRequests = NotificationTargetRequests()
     private var notificationRead: kotlinx.coroutines.Job? = null
     var notificationSelecting by mutableStateOf(false); private set
-    var notificationRevision by mutableStateOf(0L); private set
+    var notificationRevision by mutableLongStateOf(0L); private set
     var notificationSettings by mutableStateOf(false); private set
     fun openNotificationSettings() { cancelNotificationNavigation(); notificationSettings = true }
     fun consumeNotificationSettings() { notificationSettings = false }

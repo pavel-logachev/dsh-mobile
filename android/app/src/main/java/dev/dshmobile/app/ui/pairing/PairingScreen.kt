@@ -50,7 +50,7 @@ import java.net.URI
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PairingScreen(state: MobileState, model: MobileViewModel) {
+internal fun PairingScreen(state: MobileState, model: MobileViewModel, onDemo: (() -> Unit)? = null) {
     var trust by remember { mutableStateOf<InvitationReview?>(null) }
     // Error keys are non-secret resource keys; saving them keeps the message across Activity recreation.
     var previewError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -181,6 +181,31 @@ internal fun PairingScreen(state: MobileState, model: MobileViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(MobileIcons.Shield, null, Modifier.size(IconSize.Row), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(stringResource(R.string.mobile_pair_security), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (onDemo != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(stringResource(R.string.mobile_try_demo_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedButton(
+                            onClick = onDemo,
+                            enabled = !state.busy && !scanning,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pairing_demo"),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                        ) {
+                            Icon(MobileIcons.Play, null, Modifier.size(IconSize.Meta))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.mobile_try_demo))
+                        }
+                    }
+                }
             }
         }
     }

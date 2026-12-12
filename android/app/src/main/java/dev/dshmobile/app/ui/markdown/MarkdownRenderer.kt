@@ -4,11 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -57,9 +60,9 @@ internal fun MarkdownContent(text: String, onCopy: (String) -> Unit, modifier: M
                     Text(block.marker, Modifier.widthIn(min = 16.dp), style = MaterialTheme.typography.bodyLarge)
                     OptionalSelection(selectable, Modifier.weight(1f)) { Text(inlineText(block.text), style = MaterialTheme.typography.bodyLarge) }
                 }
-                is MarkdownBlock.Quote -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.width(1.dp).heightIn(min = 24.dp).background(MaterialTheme.colorScheme.outline))
-                    OptionalSelection(selectable, Modifier.weight(1f)) { Text(inlineText(block.text), style = MaterialTheme.typography.bodyLarge,
+                is MarkdownBlock.Quote -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.width(2.5.dp).fillMaxHeight().clip(CircleShape).background(MaterialTheme.colorScheme.outline))
+                    OptionalSelection(selectable, Modifier.weight(1f).padding(vertical = 2.dp)) { Text(inlineText(block.text), style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = FontStyle.Italic) }
                 }
                 MarkdownBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -96,20 +99,24 @@ private fun inlineText(text: String): AnnotatedString {
 
 @Composable
 private fun CodeBlock(block: MarkdownBlock.Code, onCopy: (String) -> Unit, selectable: Boolean) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val palette = if (isDark) DarkCodePalette else LightCodePalette
+    val highlighted = remember(block.text, block.language, isDark) { highlightCode(block.text, block.language, palette) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column {
-            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(block.language.ifBlank { stringResource(R.string.mobile_code) }, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    fontFamily = MonoFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 IconButton(onClick = { onCopy(block.copyText) }) { Icon(MobileIcons.Copy, stringResource(R.string.mobile_copy_code), Modifier.size(dev.dshmobile.app.ui.theme.IconSize.Meta),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             OptionalSelection(selectable) {
-                Text(block.text, Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                    style = MaterialTheme.typography.bodySmall, fontFamily = MonoFamily, softWrap = false)
+                Text(highlighted, Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.bodySmall, color = palette.base, fontFamily = MonoFamily, softWrap = false)
             }
-            if (!block.closed) Text(stringResource(R.string.mobile_code_incomplete), Modifier.padding(start = 16.dp, bottom = 12.dp),
+            if (!block.closed) Text(stringResource(R.string.mobile_code_incomplete), Modifier.padding(start = 14.dp, bottom = 12.dp),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

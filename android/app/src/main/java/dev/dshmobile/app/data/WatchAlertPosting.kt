@@ -21,11 +21,11 @@ internal suspend fun postWatchAlert(context: Context, device: String, alert: Wat
     val body = watchAlertBody(strings, alert.kind, alert.title, alert.summary)
     val channel = if (attention) "attention_alert_v2" else "answers_alert_v2"
     val tag = watchNotificationTag(device, alert.sessionId)
-    val notification = NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_launcher_foreground)
+    val notification = NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_notification_dsh)
         .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
         .setContentIntent(notificationChatIntent(context, device, alert.sessionId, null))
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-        .setPublicVersion(NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_launcher_foreground)
+        .setPublicVersion(NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_notification_dsh)
             .setContentTitle(strings.getString(R.string.app_name)).setContentText(title).build())
         .setAutoCancel(true).setOnlyAlertOnce(replay).addExtras(alertLanguageExtras(if (alert.kind == "answer") "answers" else alert.kind, alert.title, alert.summary).apply {
             putString(WATCH_TURN_EXTRA, alert.turnId)

@@ -5,6 +5,7 @@ import dev.dshmobile.app.ui.theme.AnimatedKeyed
 import dev.dshmobile.app.ui.theme.Motion
 import dev.dshmobile.app.ui.theme.motionEnabled
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -64,7 +65,8 @@ internal fun SendControl(enabled: Boolean, working: Boolean, steerSupported: Boo
             }
         }
         // Opening does not dispatch: a fresh, separate click is required to select an action.
-        DropdownMenu(menu, { menu = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        DropdownMenu(menu, { menu = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 6.dp) {
             DropdownMenuItem(text = { Column { Text(steer); Text(stringResource(R.string.mobile_send_steer_hint), style = MaterialTheme.typography.bodySmall) } },
                 leadingIcon = { Icon(MobileIcons.Steer, null) }, modifier = Modifier.testTag("send_steer"), onClick = { menu = false; onSend("steer") })
             HorizontalDivider()
@@ -79,7 +81,8 @@ internal fun QueueGroup(items: List<QueueItem>, enabled: Boolean, working: Boole
     if (items.isEmpty()) return
     var expanded by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(items.size >= 3, keyboardOpen) { if (items.size >= 3 || keyboardOpen) expanded = false }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("queue_group")) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth().testTag("queue_group")) {
         Column {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { expanded = !expanded }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(MobileIcons.Clock, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))

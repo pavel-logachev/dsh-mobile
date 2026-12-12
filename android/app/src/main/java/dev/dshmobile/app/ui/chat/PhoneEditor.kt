@@ -3,6 +3,7 @@ package dev.dshmobile.app.ui.chat
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.net.toUri
 import androidx.compose.runtime.*
 import dev.dshmobile.app.R
 import dev.dshmobile.app.data.MobileRepository
@@ -157,7 +158,7 @@ internal class PhoneEditor(private val context: Context, private val repository:
                 uploads.withPermit {
                     val source = inSession(session).singleOrNull { it.attachment.localId == id }?.attachment ?: return@withPermit
                     val receipt = repository.upload(session, source, {
-                        context.contentResolver.openInputStream(Uri.parse(source.uri)) ?: throw java.io.IOException("unavailable")
+                        context.contentResolver.openInputStream(source.uri.toUri()) ?: throw java.io.IOException("unavailable")
                     }) { percent -> scope.launch { update(session, id) { it.copy(progress = percent) } } }
                     update(session, id) { it.copy(attachment = receipt, uploading = false, progress = 100, error = false) }
                     persist(session, replace = receipt, expectedUploadId = source.uploadId)
@@ -186,9 +187,9 @@ internal class PhoneEditor(private val context: Context, private val repository:
     private suspend fun clean(item: DraftAttachment) = withContext(Dispatchers.IO) {
         val referenced = (items.values.flatten().map { it.attachment } + knownSources).any { it.uri == item.uri }
         if (referenced) return@withContext
-        if (!item.temporary) runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(item.uri), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        if (!item.temporary) runCatching { context.contentResolver.releasePersistableUriPermission(item.uri.toUri(), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         // FileProvider controls the directory; never delete arbitrary external URI paths.
-        if (item.temporary) runCatching { TemporaryMedia.delete(context, java.io.File(TemporaryMedia.directory(context), Uri.parse(item.uri).lastPathSegment.orEmpty())) }
+        if (item.temporary) runCatching { TemporaryMedia.delete(context, java.io.File(TemporaryMedia.directory(context), item.uri.toUri().lastPathSegment.orEmpty())) }
     }
     fun ready(session: String) = inSession(session).all { !it.uploading && !it.error && it.attachment.uploadId != null && it.attachment.expiresAt > System.currentTimeMillis() }
     suspend fun prepareSend(session: String, expectedIds: List<String>): Boolean {

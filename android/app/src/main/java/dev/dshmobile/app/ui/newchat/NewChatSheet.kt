@@ -44,6 +44,10 @@ import dev.dshmobile.app.ui.home.projectSummaries
 import dev.dshmobile.app.ui.theme.IconSize
 import dev.dshmobile.app.ui.theme.LocalMobileColors
 import dev.dshmobile.app.ui.theme.Spacing
+import dev.dshmobile.app.voice.VoiceMicButton
+import dev.dshmobile.app.voice.VoiceRecordingPanel
+import dev.dshmobile.app.voice.appendDictatedText
+import dev.dshmobile.app.voice.rememberVoiceDictation
 
 /**
  * One sheet for the whole start: project, optional preset, optional task text.
@@ -119,16 +123,26 @@ internal fun NewChatSheet(state: MobileState, preferredProject: String?, onDismi
                 }
             }
             val hint = stringResource(R.string.mobile_task_hint)
-            BasicTextField(value = task, onValueChange = onTask, textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                cursorBrush = SolidColor(colors.onSurface), minLines = 3, maxLines = 8,
-                modifier = Modifier.padding(top = 12.dp).fillMaxWidth().semantics { contentDescription = hint }.testTag("new_task_text"),
-                decorationBox = { inner ->
-                    Box(Modifier.fillMaxWidth().background(colors.surfaceContainerHigh, RoundedCornerShape(20.dp))
-                        .border(1.dp, colors.outlineVariant, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 14.dp)) {
-                        if (task.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = muted)
-                        inner()
-                    }
-                })
+            val voice = rememberVoiceDictation("new_chat") { dictated ->
+                onTask(appendDictatedText(task, dictated))
+            }
+            VoiceRecordingPanel(voice, Modifier.padding(top = 8.dp))
+            Box(Modifier.padding(top = 8.dp).fillMaxWidth().background(colors.surfaceContainerHigh, RoundedCornerShape(20.dp))
+                .border(1.dp, colors.outlineVariant, RoundedCornerShape(20.dp))) {
+                BasicTextField(value = task, onValueChange = onTask, textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                    cursorBrush = SolidColor(colors.onSurface), minLines = 3, maxLines = 8,
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = if (voice.isSupported) 52.dp else 16.dp, top = 14.dp, bottom = 14.dp)
+                        .semantics { contentDescription = hint }.testTag("new_task_text"),
+                    decorationBox = { inner ->
+                        Box(Modifier.fillMaxWidth()) {
+                            if (task.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = muted)
+                            inner()
+                        }
+                    })
+                if (voice.isSupported) {
+                    VoiceMicButton(voice, enabled = true, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp))
+                }
+            }
             if (tooLong) Text(stringResource(R.string.mobile_error_invalid_text), style = MaterialTheme.typography.bodySmall, color = colors.error)
             val withTask = task.isNotBlank()
             Button(onClick = { workspace?.let { onCreate(it, preset) } }, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 52.dp).testTag("create_chat"),

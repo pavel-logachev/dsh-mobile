@@ -77,6 +77,14 @@ export async function registryChecks({ runtime, loader, directories, runRoot, pr
     const sessions = [];
     for (const workspace of workspaces) {
       const created = await ctx.sessionController.create({ workspaceId: workspace.id, sessionId: `session-registry-canary-${randomUUID()}` });
+      // 0.2.2+ SessionController marks empty sessions blank=true, which the companion hides unless mobile-created.
+      // Seed one non-LLM user/message so these desktop sessions represent real visible history (still 0 LLM calls).
+      const liveSession = ctx.sessions.get(created.sessionId);
+      if (liveSession && typeof liveSession.append === 'function') {
+        liveSession.append('turn/start', { turn: 1 });
+        liveSession.append('user/message', { id: randomUUID(), content: [{ type: 'text', text: 'Synthetic canary seed' }], source: { kind: 'user' } }, { surfaceOp: 'append' });
+        liveSession.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
+      }
       sessions.push({ sessionId: created.sessionId, workspaceId: workspace.id });
     }
     assert.equal((await baseline()).items.length, 3);
@@ -206,7 +214,7 @@ export async function registryChecks({ runtime, loader, directories, runRoot, pr
     // full provider disposal also unloads the real SessionController (required
     // dependency) and therefore the companion listener. This fault injection
     // isolates fail-closed lookup loss from that separate lifecycle cascade.
-    registrySlot.fiber.ctx.set('workspaceRegistry', undefined);
+    (registrySlot.fiber?.ctx ?? registrySlot.ctx).set('workspaceRegistry', undefined);
     for (const suffix of ['/workspaces', '/sessions']) {
       const lost = await call(suffix, token);
       assert.equal(lost.status, 503);

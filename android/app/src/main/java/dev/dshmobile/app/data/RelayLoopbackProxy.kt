@@ -61,7 +61,7 @@ internal class RelayLoopbackProxy(
     }
 
     init {
-        timer.scheduleAtFixedRate({ streams.forEach { it.tick() } }, 100, 100, TimeUnit.MILLISECONDS)
+        timer.scheduleWithFixedDelay({ streams.forEach { it.tick() } }, 100, 100, TimeUnit.MILLISECONDS)
         Thread({ accept() }, "dsh-relay-accept").apply { isDaemon = true; start() }
     }
     private fun accept() {

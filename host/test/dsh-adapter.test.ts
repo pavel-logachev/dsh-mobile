@@ -834,16 +834,14 @@ test('operator-declared unsupported versions are rejected and no preset registry
   const h = await harness(t);
   const options = { sessionController: h.controller, workspaces: [{ id: 'alpha', name: 'Alpha', path: h.alpha }] };
   for (const dshVersion of ['', '0.2.0-rc.3', '0.2.1-rc.4', '0.2.1-rc.6', '^0.2.1-rc.5', '0.2.1-rc.5\n', '\uFEFF0.2.1-rc.5', '0.2.1-rc.5\uFEFF', '０.２.１-rc.５']) {
-    await assert.rejects(createDshAdapter({ ...options, dshVersion }), { code: 'unsupported_dsh_version', message: 'Supported DSH versions: 0.2.0-rc.2, 0.2.1-alpha.1, 0.2.1-rc.5. Check dsh --version before declaring dshVersion.' });
+    await assert.rejects(createDshAdapter({ ...options, dshVersion }), { code: 'unsupported_dsh_version', message: 'Supported DSH versions: 0.2.0-rc.2, 0.2.1-alpha.1, 0.2.1-rc.5, 0.2.2-rc.5, 0.2.3-alpha.4, 0.3.0-rc.1. Check dsh --version before declaring dshVersion.' });
   }
-  const alpha = await createDshAdapter({ ...options, dshVersion: '0.2.1-alpha.1' });
-  t.after(async () => { alpha.dispose(); });
-  assert.equal(alpha.upstreamVersion, '0.2.1-alpha.1');
-  assert.equal((await alpha.listSessions(new AbortController().signal)).length, 1);
-  const rc5 = await createDshAdapter({ ...options, dshVersion: '0.2.1-rc.5' });
-  t.after(async () => { rc5.dispose(); });
-  assert.equal(rc5.upstreamVersion, '0.2.1-rc.5');
-  assert.equal((await rc5.listSessions(new AbortController().signal)).length, 1);
+  for (const supported of ['0.2.1-alpha.1', '0.2.1-rc.5', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.1']) {
+    const adapter = await createDshAdapter({ ...options, dshVersion: supported });
+    t.after(async () => { adapter.dispose(); });
+    assert.equal(adapter.upstreamVersion, supported);
+    assert.equal((await adapter.listSessions(new AbortController().signal)).length, 1);
+  }
   const noPresets = await createDshAdapter({ ...options, dshVersion: '0.2.0-rc.2' });
   t.after(async () => { noPresets.dispose(); });
   assert.deepEqual(await noPresets.listPresets(new AbortController().signal), []);
@@ -974,4 +972,17 @@ test('H10 failed turn sanitization does not split an astral character at the bou
   h.frame.cursor = 8; h.frame.projections.asOfSeq = 8;
   const snap = await h.adapter.snapshot('session-fixture', new AbortController().signal);
   assert.deepEqual(snap.failure, { code: 'HTTP_400', message: 'x'.repeat(511) }); assert.equal(snap.failure!.message.isWellFormed(), true);
+});
+
+test('DSH 0.2.2–0.3.0 non-surface durable events (team/mode, action-cards/decision, workspace-root/change) are safely ignored', async t => {
+  const h = await harness(t);
+  (h.frame.records as any[]).push(
+    { type: 'event', event: { seq: 8, time: 1700000000008, type: 'team/mode', data: { enabled: true } } },
+    { type: 'event', event: { seq: 9, time: 1700000000009, type: 'action-cards/decision', data: { cardId: 'c1', decision: 'approve' } } },
+    { type: 'event', event: { seq: 10, time: 1700000000010, type: 'workspace-root/change', data: { previousRoot: '/old', nextRoot: '/new' } } },
+  );
+  h.frame.cursor = 10; h.frame.projections.asOfSeq = 10;
+  const snap = await h.adapter.snapshot('session-fixture', new AbortController().signal);
+  assert.equal(snap.cursor, 10);
+  assert.equal(snap.activity, 'idle');
 });

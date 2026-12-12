@@ -122,7 +122,7 @@ export async function coldChecks(runtime, sessionId) {
   const page = await ctx.sessionController.page({ address: { kind: 'session', sessionId }, throughSeq: snapshot.cursor, maxMessages: 100 }, signal());
   assert.ok(page.records.length > 0);
   assert.ok(await ctx.sessionController.projections({ sessionId }, signal()));
-  assert.ok(await ctx.sessionController.inspect(sessionId, signal()));
+  if (typeof ctx.sessionController.inspect === 'function') assert.ok(await ctx.sessionController.inspect(sessionId, signal()));
   // Allow pending microtasks to reveal an accidental activation; never next() a cold follow.
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(ctx.agents.get(sessionId), undefined, 'Cold reads must not attach an Agent');

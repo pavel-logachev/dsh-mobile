@@ -1,0 +1,25 @@
+# Android JNI bridge for tinyasr (Telegram's on-device speech recognition, GPL-3.0-or-later).
+# build.py fetches the pinned github.com/dkaraush/tinyasr commit into build/src and compiles
+# libdsh_tinyasr.so for arm64-v8a, armeabi-v7a and x86_64.
+[package]
+name = "dsh-tinyasr"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "dsh_tinyasr"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+tinyasr = { path = "build/src" }
+jni = { version = "0.21", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

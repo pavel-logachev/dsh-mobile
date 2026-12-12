@@ -8,9 +8,9 @@ Case study on the website: <https://logachev.net/projects/#case-dsh-mobile> · T
 
 English | [Русский](README.ru.md)
 
-**Your [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) agent runs on your computer. From your Android phone you assign tasks with photos and files, read replies in real time, answer the agent's questions and get an “Answer ready” notification.**
+**Your [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) agent runs on your computer. From your Android phone you assign tasks by text or offline voice, attach photos and files, read syntax-highlighted replies in real time, answer the agent's questions and get an “Answer ready” notification.**
 
-[Download 0.9.3](https://github.com/pavel-logachev/dsh-mobile/releases/tag/v0.9.3) · [Release notes](<docs/RELEASE_0.9.3.md>) · [Installation](#installation) · [Architecture](#how-it-works) · [Security](#security)
+[Download 1.0.0](https://github.com/pavel-logachev/dsh-mobile/releases/tag/v1.0.0) · [Release notes](<docs/RELEASE_1.0.0.md>) · [Installation](#installation) · [Architecture](#how-it-works) · [Security](#security) · [Privacy](<docs/PRIVACY_POLICY.md>)
 
 > An unofficial project by Pavel Logachev. Developed independently of DeepSeek.
 
@@ -18,11 +18,21 @@ Android 8.0+ · QR code pairing · Wi‑Fi or Tailscale
 
 Models, tools and subscriptions stay on the computer. DSH Mobile has no cloud server.
 
-## What's new in 0.9.x
+## What's new in 1.0.0
 
-The current release is **0.9.3** (8 November 2026): app 0.9.3 (versionCode 20) and companion plugin 0.9.3. The relay has not changed since 0.9.2. Upgrade the app and the plugin together.
+The current release is **1.0.0**: app 1.0.0 (versionCode 21) and companion plugin 1.0.0. The relay has not changed since 0.9.2. Upgrade the app and the plugin together.
 
-**0.9.3**
+- **DeepSeek Harness 0.2.2 – 0.3.0 compatibility.** Added verified support for `0.2.2-rc.5`, `0.2.3-alpha.4` and `0.3.0-rc.1` alongside `0.2.0-rc.2`, `0.2.1-alpha.1` and `0.2.1-rc.5`. Each new runtime passed 25/25 full isolated canary checks and 23/23 registry checks. [Evidence matrix](<docs/DSH_CANARY.md#compatibility-evidence>).
+- **Bundled offline voice input (`tinyasr`).** Dictate tasks directly in chat or when starting a new chat. Telegram's pure-Rust `tinyasr` model (`en-ru-uk`) and Silero VAD are bundled inside the APK and run strictly on the phone CPU with zero cloud uploads.
+- **1.0 visual overhaul and monogram icon.** New geometric **D** monogram with an emerald online signal dot across the launcher, Android 13+ monochrome icon and notifications. Zero-dependency syntax highlighting in Markdown code blocks (including diff), redesigned selectable agent-question cards, pinned project tabs (long-press), unread reply badges and highlighted "Working now" cards.
+- **One-tap offline interactive demo.** Tap "Try interactive demo" on the pairing screen to explore chats, syntax-highlighted replies, agent questions and local voice dictation without pairing a desktop computer.
+- **License change to GPL-3.0.** The repository license changed from MIT to [GNU GPL-3.0-or-later](<LICENSE>) to match the bundled `tinyasr` engine.
+- **Reliability fixes.** Replaced fixed-rate watchdog scheduling in `RelayLoopbackProxy` with fixed-delay scheduling to prevent timer storms after Doze wakeups, and fixed multiline Markdown quote bars.
+
+<details>
+<summary>Previous 0.9.x releases</summary>
+
+**0.9.3** (8 November 2026)
 
 - The "Waiting for the task result" notification now also clears when a task fails or you stop it. A stop you make yourself clears it silently, without an error alert.
 - Fixed a "No connection" hang seen on Android 17: the app could treat itself as hidden while it was open, and "Reconnect" did nothing until restart. "Reconnect" now always starts a fresh round of attempts, even after automatic retries ran out.
@@ -45,10 +55,12 @@ The current release is **0.9.3** (8 November 2026): app 0.9.3 (versionCode 20) a
 - Network return wakes reconnect; online status follows the first authorized index page. Chat opens stream-first without an initial full GET; the first nonempty text is published immediately, with subsequent updates still throttled.
 - DSH `0.2.1-rc.5` passed the full isolated canary: **25 checks**. [Evidence matrix](<docs/DSH_CANARY.md#compatibility-evidence>).
 
+</details>
+
 ## What you can do from your phone
 
-- **Open chats from all projects.** Search chats and filter them by project. The project list follows the DSH sidebar and updates without re-pairing.
-- **Assign tasks.** Pick a project and a preset and write the task right away: the app creates a chat and sends the text once.
+- **Open chats from all projects.** Search chats, filter by project and long-press a project tab to pin it to the front. The project list follows the DSH sidebar and updates without re-pairing.
+- **Assign tasks by text or offline voice.** Pick a project and a preset and write or dictate the task right away: the bundled `tinyasr` engine recognizes Russian, English and Ukrainian speech completely on-device without sending audio to any server.
 - **Send photos and files.** A shot from the camera, photos through the system photo picker (Photo Picker), files through the system file picker. Uploading starts as soon as you pick them. One message can carry up to 20 attachments with a total size of up to 200 MiB, each file up to 20 MiB. The agent receives PNG, JPEG, WebP and GIF images as images; files are handed to the DSH attachment store at the moment of sending. Unsent uploads expire on the computer after 10 minutes and never reach DSH.
 - **Read the reply in real time.** Markdown, tables, code blocks with a copy button. Images from messages appear right in the conversation; tap one to open a full-screen viewer where you can zoom in, send it via Share or save it. Files from messages can be downloaded – up to 20 MiB. Service events are collapsed into an “Agent activity” line – the full text opens on tap. A long compacted chat whose older history cannot be restored within the limits opens with the latest messages and a note that the history is truncated.
 - **Add messages and steer while the agent works.** By default a message joins the DSH queue and reaches the agent on its next turn. “Steer” delivers it at the agent's next step without stopping the current turn: hold the send button or tap ↳ on a queued message. You can also remove a message from the queue.
@@ -127,11 +139,11 @@ You can hand the detailed [setup guide](<docs/SETUP.md>) to your DSH agent. It c
 
 1. **Check the requirements.**
 
-   Computer: Windows, DeepSeek Harness `0.2.0-rc.2`, `0.2.1-alpha.1` or `0.2.1-rc.5`, Node.js 24.x, OpenSSL 3. The main target is rc.5 (25 canary checks recorded for 0.9.0); the first two are retained on historical full/registry canaries, while rc.4 is unsupported. [Evidence limits](<docs/DSH_CANARY.md#compatibility-evidence>). Phone: Android 8.0+. DSH itself must run on Node 24, not just a suitable executable on PATH.
+   Computer: Windows, DeepSeek Harness `0.2.0-rc.2`, `0.2.1-alpha.1`, `0.2.1-rc.5`, `0.2.2-rc.5`, `0.2.3-alpha.4` or `0.3.0-rc.1`, Node.js 24.x, OpenSSL 3. Full isolated canary (25/25) and registry-check (23/23) evidence are recorded for `0.2.2-rc.5`, `0.2.3-alpha.4` and `0.3.0-rc.1`, alongside `0.2.1-rc.5` and historical `0.2.0-rc.2` / `0.2.1-alpha.1` entries; `0.2.1-rc.4` stays unsupported. [Evidence limits](<docs/DSH_CANARY.md#compatibility-evidence>). Phone: Android 8.0+. DSH itself must run on Node 24, not just a suitable executable on PATH.
 
 2. **Download and verify the release files.**
 
-   Open the [latest release](https://github.com/pavel-logachev/dsh-mobile/releases/latest) (now [0.9.3](https://github.com/pavel-logachev/dsh-mobile/releases/tag/v0.9.3)). Download the signed APK, the host ZIP and both SHA-256 files from the same release; do not mix files from different releases. In older releases, `UNSIGNED-verification.apk` is verification evidence, not an installable download.
+   Open the [latest release](https://github.com/pavel-logachev/dsh-mobile/releases/latest) (now [1.0.0](https://github.com/pavel-logachev/dsh-mobile/releases/tag/v1.0.0)). Download the signed APK, the host ZIP and both SHA-256 files from the same release; do not mix files from different releases. In older releases, `UNSIGNED-verification.apk` is verification evidence, not an installable download.
 
    Specify the absolute paths to the downloaded files and compare the hashes with the `.sha256` files. If they do not match, stop.
 
@@ -200,7 +212,7 @@ You can hand the detailed [setup guide](<docs/SETUP.md>) to your DSH agent. It c
 
 **To use it away from home,** install Tailscale on the computer and the phone, connect both to your Tailscale network and specify the computer's name when preparing the plugin. You do not need to open a port on your router. The alternative is [your own relay on a VPS](<docs/RELAY_DEPLOYMENT.md>).
 
-**Upgrading to 0.9.3:** upgrade app and host together after verifying signatures and hashes. An APK update must retain the signing certificate; do not uninstall to bypass a signature mismatch. Use the reviewed host installer with `-Upgrade -Activate`: it unmounts the old plugin, waits for listener closure and mounts the whole immutable build. A DSH restart needs separate approval because it ends running turns. Keep a private state backup and follow [upgrade/rollback instructions](<docs/SETUP.md#10-upgrade-rollback-revoke-and-uninstall>) and [release notes](<docs/RELEASE_0.9.3.md#upgrade>). The 0.9.3 APK is signed with the same key as earlier releases; on the owner's phone it was installed over the previous version with `install -r` and pairing was kept. The relay does not need an update.
+**Upgrading to 1.0.0:** upgrade app and host together after verifying signatures and hashes. An APK update must retain the signing certificate; do not uninstall to bypass a signature mismatch. Use the reviewed host installer with `-Upgrade -Activate`: it unmounts the old plugin, waits for listener closure and mounts the whole immutable build. A DSH restart needs separate approval because it ends running turns. Keep a private state backup and follow [upgrade/rollback instructions](<docs/SETUP.md#10-upgrade-rollback-revoke-and-uninstall>) and [release notes](<docs/RELEASE_1.0.0.md#upgrade>). The 1.0.0 APK uses the same release signing certificate as 0.9.x, preserving pairing on update. The relay does not need an update.
 
 ## Security
 
@@ -227,18 +239,18 @@ JDK 21 is recommended; the Windows helper also supports JDK 17. You need Android
 
 A regular release build of the APK is unsigned and cannot be installed as is. Building, packaging the plugin and signing with your own key are described in the [build guide](<docs/BUILD.md>) and the [APK release guide](<docs/ANDROID_RELEASE.md>).
 
-## Release 0.9.3 checks
+## Release 1.0.0 checks
 
-Recorded on 7–8 November 2026. Full details are in the [release notes](<docs/RELEASE_0.9.3.md#verification>); checks of earlier releases are in their own notes.
+Full details are in the [release notes](<docs/RELEASE_1.0.0.md#verification>); checks of earlier releases are in their own notes.
 
 | Component | What was checked |
 |---|---|
-| Android 0.9.3 | On `0dff1c4`: 551 unit tests, 0 failures; lintRelease: 0 errors, 40 warnings |
-| Plugin 0.9.3 | On `bac4018`: 389/389, 0 skipped. The host code has not changed since `bac4018` |
+| DSH `0.2.2-rc.5`, `0.2.3-alpha.4`, `0.3.0-rc.1` | Isolated installed runtimes: `typecheck.mjs` 0 diagnostics, full isolated canary **25/25**, `--registry-check` **23/23**, 0 network/subprocess/outside writes |
+| Android 1.0.0 | 560 unit tests (90 suites), 0 failures; `lintRelease`: 0 errors, 26 warnings; signed universal APK: 39.19 MB with 16 KB alignment and 9 allowlisted permissions |
+| Physical phone | OnePlus `CPH2747` (Android 17, ARM64): `install -r` over 0.9.3 preserved pairing, verified new icon, pinned projects, Kotlin/Diff highlighting, question cards and live on-device `tinyasr` speech-to-text with streaming preview |
+| Plugin 1.0.0 | `npm run check`: 381 pass, 0 fail (7 optional external-Cordis tests skipped); `tools/install-host.test.ps1`: PASS (byte-identical `dsh-mobile-host-1.0.0.zip`) |
 | Relay | 19/19, unchanged since 0.9.2 |
-| Independent review | The watch fixes, the "Working now" section, the reconnect fixes and the Stop card fix each passed independent review after the findings were fixed. The plugin package passed a separate review: the reviewer rebuilt the ZIP from source and got the same bytes |
-| APK signature | The same certificate as earlier releases, SHA-256: F9080C63B49A0BDE6B74AA2ADF7E9531D6C4F305978A24D3F5D271A39F1B7B95 |
-| Physical phone | OnePlus CPH2747, ColorOS on Android 17. Stop, two runs: `rejected` / `user-stop`, no error alert, the "Sending…" card gone within 1.4 s. A 4-minute task in forced Doze with the screen off: the watch cleared within 1.4 s, the answer arrived once. "Reconnect" after exhausted retries started a connection 53–56 ms after the tap |
+| Native `tinyasr` | Built with 16 KB page alignment for `arm64-v8a`, `armeabi-v7a` (+NEON), `x86_64`, bundled with `en-ru-uk.tzf.gz` and `silero_vad.onnx.gz` |
 
 ## Limitations
 
@@ -258,7 +270,8 @@ No. DSH Mobile is a companion to the DeepSeek Harness host, not a purchase of a 
 ## Documentation
 
 - [Installation, upgrade and removal](<docs/SETUP.md>)
-- [Release notes 0.9.3](<docs/RELEASE_0.9.3.md>) and [all releases](https://github.com/pavel-logachev/dsh-mobile/releases)
+- [Release notes 1.0.0](<docs/RELEASE_1.0.0.md>) and [all releases](https://github.com/pavel-logachev/dsh-mobile/releases)
+- [Privacy policy](<docs/PRIVACY_POLICY.md>) ([Русский](<docs/PRIVACY_POLICY.ru.md>))
 - [Architecture](<docs/ARCHITECTURE.md>)
 - [Mobile client protocol](<docs/PROTOCOL.md>)
 - [Security](<docs/SECURITY.md>)
@@ -274,4 +287,4 @@ Built by [Pavel Logachev](https://github.com/pavel-logachev). I build AI agents 
 
 ## License
 
-[MIT](<LICENSE>) © 2026 Pavel Logachev. Third-party dependencies are distributed under their own licenses.
+[GNU GPL-3.0-or-later](<LICENSE>) © 2026 Pavel Logachev. Includes bundled [tinyasr](https://github.com/dkaraush/tinyasr) (GPL-3.0-or-later) and Silero VAD (MIT). Other third-party dependencies are distributed under their own licenses.

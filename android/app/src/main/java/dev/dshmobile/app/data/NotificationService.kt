@@ -115,7 +115,7 @@ internal fun ensureWatchChannel(context: Context) {
     })
 }
 internal fun watchForegroundNotification(context: Context): android.app.Notification = NotificationCompat.Builder(context, NotificationService.CONNECTION)
-    .setSmallIcon(R.drawable.ic_launcher_foreground).setContentTitle(appLanguageContext(context).getString(R.string.notif_watch_title))
+    .setSmallIcon(R.drawable.ic_notification_dsh).setContentTitle(appLanguageContext(context).getString(R.string.notif_watch_title))
     .setContentText(appLanguageContext(context).getString(R.string.notif_watch_body)).setContentIntent(notificationChatListIntent(context))
     .setOngoing(true).setSilent(true).setOnlyAlertOnce(true).setPriority(NotificationCompat.PRIORITY_MIN)
     .setShowWhen(false).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()

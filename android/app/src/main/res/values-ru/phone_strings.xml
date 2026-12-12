@@ -12,11 +12,9 @@
     <string name="mobile_attach_upload_failed">Не загружено</string>
     <string name="mobile_attach_fix_errors">Не все вложения загрузились. Повторите загрузку или уберите их, чтобы отправить.</string>
     <string name="mobile_attach_images_limit">Достигнут лимит вложений: %d. Больше добавить нельзя.</string>
-    <plurals name="mobile_attach_too_many"><item quantity="one">Добавлены не все: в сообщении максимум %d вложение</item><item quantity="few">Добавлены не все: в сообщении максимум %d вложения</item><item quantity="many">Добавлены не все: в сообщении максимум %d вложений</item><item quantity="other">Добавлены не все: в сообщении максимум %d вложения</item></plurals>
     <plurals name="mobile_attach_skipped_too_large"><item quantity="one">%1$d файл не добавлен: больше %2$d МиБ</item><item quantity="few">%1$d файла не добавлены: больше %2$d МиБ</item><item quantity="many">%1$d файлов не добавлены: больше %2$d МиБ</item><item quantity="other">%1$d файла не добавлены: больше %2$d МиБ</item></plurals>
     <string name="mobile_attach_read_failed">Не удалось прочитать файл на телефоне. Выберите его снова или другой файл.</string>
     <string name="mobile_attach_camera_unavailable">Нет приложения камеры. Выберите фото или файл.</string>
-    <string name="mobile_attach_image_blocked">Модель этого чата не примет эту картинку</string>
     <string name="mobile_image_model_unsupported">Эта модель не принимает картинки</string>
     <string name="mobile_image_change_model">Сменить модель</string>
     <string name="mobile_send_steer">Направить</string>
@@ -40,17 +38,13 @@
     <string name="mobile_question_submit">Отправить ответ</string>
     <string name="mobile_question_next">Далее</string>
     <string name="mobile_question_prev">Предыдущий вопрос</string>
-    <string name="mobile_question_step">Вопрос %1$d из %2$d</string>
-    <string name="mobile_question_unanswered">Ответьте на все вопросы перед отправкой.</string>
     <string name="mobile_question_send_failed">Ответ не отправлен. Выбор сохранён — попробуйте ещё раз.</string>
     <string name="mobile_question_read_only">Ответить нельзя: у телефона нет права запускать задачи в этом проекте.</string>
     <string name="mobile_question_answer">Ответ: %1$s</string>
-    <string name="mobile_question_answered_elsewhere">Отвечено на компьютере</string>
     <string name="mobile_question_expired">Агент продолжил без ответа</string>
     <string name="mobile_question_skipped">Вопрос пропущен</string>
     <string name="mobile_waiting_answer">Агент ждёт вашего ответа</string>
     <string name="mobile_image_description">Картинка %1$d из %2$d, %3$s</string>
-    <plurals name="mobile_media_more"><item quantity="one">Ещё %1$d картинка</item><item quantity="few">Ещё %1$d картинки</item><item quantity="many">Ещё %1$d картинок</item><item quantity="other">Ещё %1$d картинки</item></plurals>
     <string name="mobile_media_retry">Загрузить картинку снова</string>
     <string name="mobile_file_open">Открыть файл</string>
     <string name="mobile_file_unavailable">Файл больше недоступен на компьютере</string>
@@ -77,7 +71,6 @@
     <string name="mobile_model_empty">На компьютере нет доступных моделей.</string>
     <string name="mobile_model_change_failed">Не удалось сменить модель.</string>
     <string name="mobile_model_unknown">Модель пока неизвестна</string>
-    <string name="mobile_attach_total_limit">Всего до 200 МиБ на сообщение.</string>
     <string name="mobile_attach_too_large_total">Вложения вместе больше 200 МиБ. Уберите часть, чтобы отправить.</string>
     <string name="mobile_rename_too_long">Название слишком длинное. Сократите его.</string>
     <string name="mobile_retry_generic">Повторить</string>

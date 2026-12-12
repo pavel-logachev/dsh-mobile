@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mobile_voice_start">Надиктовать задачу офлайн</string>
+    <string name="mobile_voice_finish">Завершить диктовку</string>
+    <string name="mobile_voice_preparing">Загружаем локальную модель речи…</string>
+    <string name="mobile_voice_finishing">Распознаем речь…</string>
+    <string name="mobile_voice_offline_tag">Локально · tinyasr</string>
+    <string name="mobile_voice_unavailable">Локальная модель речи недоступна на этом устройстве.</string>
+    <string name="mobile_voice_mic_busy">Не удалось открыть микрофон. Проверьте, не занят ли он другим приложением.</string>
+    <string name="mobile_voice_empty">Речь не распознана. Попробуйте сказать чуть громче.</string>
+    <string name="mobile_voice_failed">Не удалось распознать речь. Попробуйте еще раз.</string>
+    <string name="mobile_voice_permission_title">Микрофон для офлайн-диктовки</string>
+    <string name="mobile_voice_permission_rationale">Голосовой ввод работает полностью на телефоне через встроенную модель tinyasr. Звук остается в памяти и никуда не отправляется.</string>
+    <string name="mobile_voice_permission_settings">Доступ к микрофону отключен. Откройте настройки приложения, чтобы разрешить диктовку.</string>
+    <string name="mobile_voice_permission_allow">Разрешить микрофон</string>
+
+    <string name="mobile_try_demo">Попробовать демо</string>
+    <string name="mobile_try_demo_hint">Посмотрите чаты, подсветку кода, вопросы агента и голосовой ввод без настройки ПК.</string>
+    <string name="mobile_demo_exit">Выйти из демо</string>
+    <string name="mobile_demo_exit_hint">Вернуться на экран подключения, чтобы привязать свой DeepSeek Harness.</string>
+    <string name="mobile_demo_host_name">Демо-ПК (офлайн)</string>
+    <string name="mobile_demo_reply_done">Готово. Проверил затронутые файлы, прогнал тесты и собрал короткую сводку выше.</string>
+
+    <string name="mobile_pin_project">Закрепить проект</string>
+    <string name="mobile_unpin_project">Открепить проект</string>
+    <string name="mobile_unread_badge">Новый ответ</string>
+    <string name="mobile_voice_section_title">Локальный голосовой ввод</string>
+    <string name="mobile_voice_section_body">Встроенная модель Telegram tinyasr (en-ru-uk, GPL-3.0). Распознавание идет на процессоре телефона без интернета и облака.</string>
+    <string name="mobile_version_label">Версия %1$s</string>
+</resources>

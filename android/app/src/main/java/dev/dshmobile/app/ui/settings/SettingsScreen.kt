@@ -33,7 +33,13 @@ import dev.dshmobile.app.ui.theme.*
 /** Flat sections separated by hairlines, no cards: one column of facts and a few explicit actions. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsScreen(state: MobileState, model: MobileViewModel, onBack: () -> Unit) {
+internal fun SettingsScreen(
+    state: MobileState,
+    model: MobileViewModel,
+    onBack: () -> Unit,
+    onStartDemo: (() -> Unit)? = null,
+    onExitDemo: (() -> Unit)? = null,
+) {
     var forget by remember { mutableStateOf(false) }
     val theme = LocalThemeSetting.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -106,13 +112,36 @@ internal fun SettingsScreen(state: MobileState, model: MobileViewModel, onBack: 
 
             Section(stringResource(R.string.mobile_device_section)) {
                 NotificationSettingsPanel(state)
+                Text(stringResource(R.string.mobile_voice_section_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
+                Text(stringResource(R.string.mobile_voice_section_body), style = MaterialTheme.typography.bodySmall, color = muted)
                 Text(stringResource(R.string.mobile_phone_limits), style = MaterialTheme.typography.bodySmall, color = muted)
+                Text(stringResource(R.string.mobile_version_label, dev.dshmobile.app.BuildConfig.VERSION_NAME), style = MaterialTheme.typography.labelSmall, color = muted)
+                if (onStartDemo != null && !state.demo) {
+                    OutlinedButton(
+                        onClick = onStartDemo,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp).testTag("settings_try_demo"),
+                        shape = CircleShape,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                    ) {
+                        Text(stringResource(R.string.mobile_try_demo), style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
 
             Section(null) {
-                Text(stringResource(R.string.mobile_forget_help), style = MaterialTheme.typography.bodySmall, color = muted)
-                TextButton(onClick = { forget = true }, enabled = !state.busy, modifier = Modifier.offset(x = (-12).dp).heightIn(min = 48.dp).testTag("forget_connection"),
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.mobile_forget), style = MaterialTheme.typography.labelLarge) }
+                if (onExitDemo != null) {
+                    Text(stringResource(R.string.mobile_demo_exit_hint), style = MaterialTheme.typography.bodySmall, color = muted)
+                    OutlinedButton(onClick = onExitDemo, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("exit_demo"),
+                        shape = CircleShape, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
+                        Text(stringResource(R.string.mobile_demo_exit), style = MaterialTheme.typography.labelLarge)
+                    }
+                } else {
+                    Text(stringResource(R.string.mobile_forget_help), style = MaterialTheme.typography.bodySmall, color = muted)
+                    TextButton(onClick = { forget = true }, enabled = !state.busy, modifier = Modifier.offset(x = (-12).dp).heightIn(min = 48.dp).testTag("forget_connection"),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.mobile_forget), style = MaterialTheme.typography.labelLarge) }
+                }
             }
         }
     }

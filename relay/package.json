@@ -1,6 +1,7 @@
 {
   "name": "dsh-mobile-relay",
   "version": "0.2.0",
+  "license": "GPL-3.0-or-later",
   "private": true,
   "type": "module",
   "description": "Bounded opaque TLS relay for the DSH Mobile companion",

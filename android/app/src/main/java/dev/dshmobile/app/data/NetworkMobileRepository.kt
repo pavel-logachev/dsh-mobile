@@ -1,6 +1,7 @@
 package dev.dshmobile.app.data
 
 import android.content.Context
+import androidx.core.net.toUri
 import dev.dshmobile.app.BuildConfig
 import dev.dshmobile.app.model.ConnectionState
 import dev.dshmobile.app.model.MobileReducer
@@ -34,7 +35,7 @@ fun createMobileRepository(context: Context, scope: CoroutineScope): MobileRepos
         connectionFlags = connectionNetwork(context.applicationContext),
         watchPrompt = { device, session, request, title -> registerPhoneWatch(context.applicationContext, device, session, request, title) },
         unwatchPrompt = { request -> NotificationStore(context.applicationContext).update { it.copy(watches = it.watches.filterNot { w -> w.requestId == request }) }; Unit },
-        openAttachment = { source -> context.contentResolver.openInputStream(android.net.Uri.parse(source.uri)) ?: throw java.io.IOException("unavailable") })
+        openAttachment = { source -> context.contentResolver.openInputStream(source.uri.toUri()) ?: throw java.io.IOException("unavailable") })
 
 /** One process owner prevents Activity recreation from restoring an in-flight command as unknown
  * or racing two encrypted-state writers. Process death still recovers by receipt, never replay. */

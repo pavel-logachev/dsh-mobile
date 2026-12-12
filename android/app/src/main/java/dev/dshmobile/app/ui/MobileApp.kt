@@ -13,7 +13,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.platform.LocalContext
 import dev.dshmobile.app.R
+import dev.dshmobile.app.data.OfflineDemoRepository
 import dev.dshmobile.app.model.MobileState
 import dev.dshmobile.app.ui.chat.ChatScreen
 import dev.dshmobile.app.ui.components.ConnectionDetails
@@ -32,25 +34,54 @@ import kotlinx.coroutines.CancellationException
 
 @Composable
 fun MobileApp(model: MobileViewModel) {
-    val state by model.state.collectAsStateWithLifecycle()
+    var offlineDemo by rememberSaveable { mutableStateOf(false) }
+    val app = LocalContext.current.applicationContext as? android.app.Application
+    val demoModel = remember(offlineDemo, app) {
+        if (offlineDemo && app != null) {
+            MobileViewModel(app) { scope ->
+                OfflineDemoRepository(app, scope) { offlineDemo = false }
+            }
+        } else null
+    }
+    DisposableEffect(demoModel) {
+        onDispose { demoModel?.let { /* OfflineDemoRepository has no background sockets */ } }
+    }
+    val activeModel = demoModel ?: model
+    val state by activeModel.state.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner, model) {
+    DisposableEffect(owner, activeModel) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> model.foreground(true)
-                Lifecycle.Event.ON_STOP -> model.foreground(false)
+                Lifecycle.Event.ON_START -> activeModel.foreground(true)
+                Lifecycle.Event.ON_STOP -> activeModel.foreground(false)
                 else -> Unit
             }
         }
         owner.lifecycle.addObserver(observer)
-        model.foreground(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-        onDispose { owner.lifecycle.removeObserver(observer); model.foreground(false) }
+        activeModel.foreground(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        onDispose { owner.lifecycle.removeObserver(observer); activeModel.foreground(false) }
     }
-    if (!state.paired) PairingScreen(state, model) else PairedApp(state, model)
+    if (!state.paired) {
+        PairingScreen(state, activeModel, onDemo = if (app != null) ({ offlineDemo = true }) else null)
+    } else {
+        key(offlineDemo) {
+            PairedApp(
+                state,
+                activeModel,
+                onStartDemo = if (!offlineDemo && app != null) ({ offlineDemo = true }) else null,
+                onExitDemo = if (offlineDemo) ({ offlineDemo = false }) else null,
+            )
+        }
+    }
 }
 
 @Composable
-private fun PairedApp(state: MobileState, model: MobileViewModel) {
+private fun PairedApp(
+    state: MobileState,
+    model: MobileViewModel,
+    onStartDemo: (() -> Unit)? = null,
+    onExitDemo: (() -> Unit)? = null,
+) {
     var route by rememberSaveable { mutableStateOf("home") }
     var previousRoute by rememberSaveable { mutableStateOf("home") }
     var sessionId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -123,7 +154,7 @@ private fun PairedApp(state: MobileState, model: MobileViewModel) {
         if (!leaving) held[0] = state
         val state = held[0]
         when (screen.route) {
-            "settings" -> SettingsScreen(state, model, onBack = ::goBack)
+            "settings" -> SettingsScreen(state, model, onBack = ::goBack, onStartDemo = onStartDemo, onExitDemo = onExitDemo)
             "chat" -> savedScreens.SaveableStateProvider("chat:${screen.sessionId}") {
                 val sessionId = screen.sessionId
                 val targetState = sessionId?.let { notificationRouteState(it, state, model.notificationChat == it) } ?: state

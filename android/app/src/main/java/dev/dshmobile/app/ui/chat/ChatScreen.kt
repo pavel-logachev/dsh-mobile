@@ -121,7 +121,9 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
             Box {
                 var more by remember { mutableStateOf(false) }
                 IconButton(onClick = { more = true }, modifier = Modifier.testTag("chat_more")) { Icon(MobileIcons.More, stringResource(R.string.mobile_more_actions), Modifier.size(IconSize.Action)) }
-                DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 6.dp) {
                     if (state.capabilities?.rename == true) DropdownMenuItem(text = { Text(stringResource(R.string.mobile_chat_rename)) }, leadingIcon = { Icon(MobileIcons.Edit, null) },
                         enabled = PhoneRules.canMutate(state) && !model.interactionBlocked, modifier = Modifier.testTag("chat_rename"), onClick = { more = false; rename = true })
                     if (state.capabilities?.models == true) DropdownMenuItem(text = { Column {
