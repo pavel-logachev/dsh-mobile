@@ -122,7 +122,8 @@ class ChatStatsEntryTest {
         val repo = Repo()
         val vm = MobileViewModel(RuntimeEnvironment.getApplication()) { repo }
         try {
-            compose.setContent { MaterialTheme { ChatScreen(repo.state.value, vm, "chat", {}, {}) } }
+            val initial = repo.state.value
+            compose.setContent { MaterialTheme { ChatScreen(initial, vm, "chat", {}, {}) } }
             compose.onNodeWithTag("chat_peak_dot", useUnmergedTree = true).assertExists()
             assertTrue(
                 compose.onAllNodesWithContentDescription("Peak now", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() ||
