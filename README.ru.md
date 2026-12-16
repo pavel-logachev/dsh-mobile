@@ -4,13 +4,13 @@
 
 Кейс на сайте: <https://logachev.net/projects/#case-dsh-mobile> · Статья в журнале: [DeepSeek Harness с телефона: как управлять агентом на компьютере с Android](https://logachev.net/journal/deepseek-harness-s-telefona-android/) · Разборы на Хабре: [плагин и привязка телефона](https://habr.com/ru/articles/1099110/)
 
-[![Последний релиз](https://img.shields.io/github/v/release/pavel-logachev/dsh-mobile?style=flat-square&labelColor=0b0f14&label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7&color=c3f451)](https://github.com/pavel-logachev/dsh-mobile/releases/latest) [![Проверки в CI](https://img.shields.io/github/actions/workflow/status/pavel-logachev/dsh-mobile/ci.yml?branch=main&style=flat-square&labelColor=0b0f14&label=CI)](https://github.com/pavel-logachev/dsh-mobile/actions/workflows/ci.yml) [![Лицензия](https://img.shields.io/github/license/pavel-logachev/dsh-mobile?style=flat-square&labelColor=0b0f14&label=%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F&color=7f99ad)](<LICENSE>)
+[![Последний релиз](https://img.shields.io/github/v/release/pavel-logachev/dsh-mobile?style=flat-square&labelColor=0b0f14&label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7&color=c3f451)](https://github.com/pavel-logachev/dsh-mobile/releases/latest) [![RuStore](https://img.shields.io/badge/RuStore-%D1%81%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-0077ff?style=flat-square&labelColor=0b0f14)](https://www.rustore.ru/catalog/app/dev.dshmobile.app) [![Проверки в CI](https://img.shields.io/github/actions/workflow/status/pavel-logachev/dsh-mobile/ci.yml?branch=main&style=flat-square&labelColor=0b0f14&label=CI)](https://github.com/pavel-logachev/dsh-mobile/actions/workflows/ci.yml) [![Лицензия](https://img.shields.io/github/license/pavel-logachev/dsh-mobile?style=flat-square&labelColor=0b0f14&label=%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F&color=7f99ad)](<LICENSE>)
 
 [English](README.md) | Русский
 
 **Ваш агент [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) работает на компьютере. С Android-телефона вы ставите задачи текстом или голосом офлайн, прикрепляете фото и файлы, читаете ответы с подсветкой кода в реальном времени, отвечаете на вопросы агента и получаете уведомление «Ответ готов».**
 
-[Скачать 1.0.0](https://github.com/pavel-logachev/dsh-mobile/releases/tag/v1.0.0) · [Описание выпуска](<docs/RELEASE_1.0.0.md>) · [Установка](#установка) · [Архитектура](#как-это-устроено) · [Безопасность](#безопасность) · [Конфиденциальность](<docs/PRIVACY_POLICY.ru.md>)
+[Скачать в RuStore](https://www.rustore.ru/catalog/app/dev.dshmobile.app) · [Скачать 1.0.0 (APK)](https://github.com/pavel-logachev/dsh-mobile/releases/tag/v1.0.0) · [Описание выпуска](<docs/RELEASE_1.0.0.md>) · [Установка](#установка) · [Архитектура](#как-это-устроено) · [Безопасность](#безопасность) · [Конфиденциальность](<docs/PRIVACY_POLICY.ru.md>)
 
 > Неофициальный проект Павла Логачева. Разрабатывается независимо от DeepSeek.
 

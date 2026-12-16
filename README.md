@@ -4,13 +4,13 @@
 
 Case study on the website: <https://logachev.net/projects/#case-dsh-mobile> · Technical write-ups (in Russian) on Habr: [the plugin and pairing](https://habr.com/ru/articles/1099110/)
 
-[![Latest release](https://img.shields.io/github/v/release/pavel-logachev/dsh-mobile?style=flat-square&labelColor=0b0f14&label=release&color=c3f451)](https://github.com/pavel-logachev/dsh-mobile/releases/latest) [![CI checks](https://img.shields.io/github/actions/workflow/status/pavel-logachev/dsh-mobile/ci.yml?branch=main&style=flat-square&labelColor=0b0f14&label=CI)](https://github.com/pavel-logachev/dsh-mobile/actions/workflows/ci.yml) [![License](https://img.shields.io/github/license/pavel-logachev/dsh-mobile?style=flat-square&labelColor=0b0f14&label=license&color=7f99ad)](<LICENSE>)
+[![Latest release](https://img.shields.io/github/v/release/pavel-logachev/dsh-mobile?style=flat-square&labelColor=0b0f14&label=release&color=c3f451)](https://github.com/pavel-logachev/dsh-mobile/releases/latest) [![RuStore](https://img.shields.io/badge/RuStore-available-0077ff?style=flat-square&labelColor=0b0f14)](https://www.rustore.ru/catalog/app/dev.dshmobile.app) [![CI checks](https://img.shields.io/github/actions/workflow/status/pavel-logachev/dsh-mobile/ci.yml?branch=main&style=flat-square&labelColor=0b0f14&label=CI)](https://github.com/pavel-logachev/dsh-mobile/actions/workflows/ci.yml) [![License](https://img.shields.io/github/license/pavel-logachev/dsh-mobile?style=flat-square&labelColor=0b0f14&label=license&color=7f99ad)](<LICENSE>)
 
 English | [Русский](README.ru.md)
 
 **Your [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) agent runs on your computer. From your Android phone you assign tasks by text or offline voice, attach photos and files, read syntax-highlighted replies in real time, answer the agent's questions and get an “Answer ready” notification.**
 
-[Download 1.0.0](https://github.com/pavel-logachev/dsh-mobile/releases/tag/v1.0.0) · [Release notes](<docs/RELEASE_1.0.0.md>) · [Installation](#installation) · [Architecture](#how-it-works) · [Security](#security) · [Privacy](<docs/PRIVACY_POLICY.md>)
+[Install from RuStore](https://www.rustore.ru/catalog/app/dev.dshmobile.app) · [Download 1.0.0 APK](https://github.com/pavel-logachev/dsh-mobile/releases/tag/v1.0.0) · [Release notes](<docs/RELEASE_1.0.0.md>) · [Installation](#installation) · [Architecture](#how-it-works) · [Security](#security) · [Privacy](<docs/PRIVACY_POLICY.md>)
 
 > An unofficial project by Pavel Logachev. Developed independently of DeepSeek.
 
