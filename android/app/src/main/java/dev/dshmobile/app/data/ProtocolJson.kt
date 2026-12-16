@@ -37,7 +37,8 @@ internal val mobileJson = Json {
     val result: ReceiptResult? = null, val error: ReceiptError? = null,
 )
 @Serializable internal class PairingBody(val pairingToken: String, val deviceName: String)
-@Serializable internal class CreateBody(val requestId: String, val workspaceId: String, val presetId: String? = null)
+@Serializable internal class CreateBody(val requestId: String, val workspaceId: String, val presetId: String? = null,
+    val model: dev.dshmobile.app.model.ModelSelection? = null)
 @Serializable internal class MessageBody(val requestId: String, val text: String, val delivery: String? = null, val uploadIds: List<String>? = null)
 @Serializable internal class QueueBody(val requestId: String, val itemId: String, val action: String)
 @Serializable internal class TitleBody(val requestId: String, val title: String)

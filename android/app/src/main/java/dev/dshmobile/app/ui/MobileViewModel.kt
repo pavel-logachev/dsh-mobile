@@ -203,7 +203,8 @@ class MobileViewModel @JvmOverloads constructor(application: Application,
     fun editNewTask(text: String) { if (text != newTaskText) firstTaskContinuation = null; newTaskText = text }
 
     /** Only the checked receipt identity can authorize this continuation, never a changed snapshot. */
-    fun createSession(workspaceId: String, presetId: String?, task: String = "") {
+    fun createSession(workspaceId: String, presetId: String?, task: String = "",
+        selection: dev.dshmobile.app.model.ModelSelection? = null) {
         if (interactionBlocked || state.value.busy || state.value.pending != null) return
         val requestId = java.util.UUID.randomUUID().toString()
         firstTaskContinuation = task.takeIf { it.isNotBlank() }?.let { FirstTaskContinuation(requestId, it) }
@@ -211,7 +212,7 @@ class MobileViewModel @JvmOverloads constructor(application: Application,
         viewModelScope.launch {
             try {
                 editorActions.withLock {
-                    repository.createSession(workspaceId, presetId, requestId)
+                    repository.createSessionWithSelection(workspaceId, presetId, requestId, selection)
                     if (state.value.pending == null && repository.acceptedCreate.value?.requestId != requestId) firstTaskContinuation = null
                 }
             } finally { interactionBlocked = false }

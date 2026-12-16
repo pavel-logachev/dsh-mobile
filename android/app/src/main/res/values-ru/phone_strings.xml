@@ -69,6 +69,10 @@
     <string name="mobile_model_search">Поиск моделей</string>
     <string name="mobile_model_load_failed">Не удалось загрузить список моделей.</string>
     <string name="mobile_model_empty">На компьютере нет доступных моделей.</string>
+    <string name="mobile_model_choose_other">Выбрать другую модель</string>
+    <string name="mobile_model_effort_title">Усилия рассуждения</string>
+    <string name="mobile_model_effort_default">По умолчанию для модели</string>
+    <string name="mobile_model_effort_default_named">По умолчанию · %1$s</string>
     <string name="mobile_model_change_failed">Не удалось сменить модель.</string>
     <string name="mobile_model_unknown">Модель пока неизвестна</string>
     <string name="mobile_attach_too_large_total">Вложения вместе больше 200 МиБ. Уберите часть, чтобы отправить.</string>

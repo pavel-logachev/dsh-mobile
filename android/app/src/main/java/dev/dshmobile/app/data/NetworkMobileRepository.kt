@@ -760,7 +760,10 @@ internal class NetworkMobileRepository(
             persist(stored.copy(drafts = drafts, notSentSessions = if (text.isEmpty()) stored.notSentSessions - sessionId else stored.notSentSessions))
         }
     }
-    override suspend fun createSession(workspaceId: String, presetId: String?, requestId: String) = action {
+    override suspend fun createSession(workspaceId: String, presetId: String?, requestId: String) =
+        createSessionWithSelection(workspaceId, presetId, requestId, null)
+    override suspend fun createSessionWithSelection(workspaceId: String, presetId: String?, requestId: String,
+        selection: dev.dshmobile.app.model.ModelSelection?) = action {
         restoreLocked(); online()
         observingSession = true
         mutableState.value = state.value.copy(observingSession = true)
@@ -768,7 +771,12 @@ internal class NetworkMobileRepository(
         if (state.value.workspaces.none { it.id == workspaceId && it.canExecute } ||
             (presetId != null && state.value.presets.none { it.id == presetId })) throw MobileFailure("invalid_selection")
         if (!validRequestId(requestId)) throw MobileFailure("invalid_selection")
-        dispatch(StoredCommand(requestId, "create", workspaceId = workspaceId, presetId = presetId))
+        if (selection != null) {
+            if (state.value.capabilities?.createModelSelection != true) throw MobileFailure("unsupported")
+            if (!validId(selection.provider) || !validId(selection.model) ||
+                (selection.reasoningEffort != null && !validId(selection.reasoningEffort))) throw MobileFailure("invalid_selection")
+        }
+        dispatch(StoredCommand(requestId, "create", workspaceId = workspaceId, presetId = presetId, selection = selection))
     }
     override suspend fun markSendNotSent(sessionId: String, text: String) = action {
         restoreLocked()
@@ -1445,6 +1453,7 @@ internal class NetworkMobileRepository(
             (command.kind == "model" && (command.sessionId == null || command.selection == null || !validId(command.selection.provider) || !validId(command.selection.model))) ||
             (command.kind == "answer" && (command.sessionId == null || !validId(command.callId.orEmpty()) || (command.skip == (command.answer != null)))) ||
             (command.kind == "cancel" && (command.sessionId == null || command.expectedCursor == null || command.expectedCursor < -1)) ||
-            (command.kind == "create" && (command.workspaceId == null || !validId(command.workspaceId)))) throw MobileFailure("storage_failed")
+            (command.kind == "create" && (command.workspaceId == null || !validId(command.workspaceId) ||
+                command.selection?.let { !validId(it.provider) || !validId(it.model) || (it.reasoningEffort != null && !validId(it.reasoningEffort)) } == true))) throw MobileFailure("storage_failed")
     }
 }

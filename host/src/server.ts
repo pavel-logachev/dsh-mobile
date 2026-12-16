@@ -6,8 +6,8 @@ import { safeFailure } from './failure.ts';
 import { sessionModel, settledQuestions, mutationAnswer } from './phone-projection.ts';
 import { snapshotSettledQuestions } from './question-history.ts';
 import { gzipSync } from 'node:zlib';
-import { HOST_VERSION, parseMutation, validateAnswer, UPLOAD_LIMIT, UPLOAD_MIMES, identifier, safeAttachmentRefs, safeQueue, questionsOf } from './phone.ts';
-import type { SessionMutation, PromptOptions, UploadedAttachment } from './phone.ts';
+import { HOST_VERSION, parseMutation, parseModelSelection, validateAnswer, UPLOAD_LIMIT, UPLOAD_MIMES, identifier, safeAttachmentRefs, safeQueue, questionsOf } from './phone.ts';
+import type { SessionMutation, PromptOptions, UploadedAttachment, ModelSelection } from './phone.ts';
 import { HISTORY_CUT_NOTICE } from './dsh-adapter.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
@@ -164,7 +164,7 @@ export async function createHostServer(options: HostServerOptions): Promise<Mobi
   }
   function pruneUploads(deviceId?: string): void { for (const [id, u] of uploads) if (u.expiresAt <= Date.now() || u.deviceId === deviceId || !state.getDevice(u.deviceId)) removeUpload(id); }
   const uploadSweep = setInterval(() => pruneUploads(), 30_000); uploadSweep.unref();
-  type Command = { operation: 'create'; workspaceId: string; presetId?: string; requestId: string } | { operation: 'prompt'; sessionId: string; text: string; requestId: string; workspaceId: string; options?: PromptOptions; staged?: StagedUpload[]; fileReservation?: FileUploadReservation } | { operation: 'cancel'; sessionId: string; requestId: string; workspaceId: string; expectedCursor: number } | { operation: 'mutate'; sessionId: string; requestId: string; workspaceId: string; mutation: SessionMutation };
+  type Command = { operation: 'create'; workspaceId: string; presetId?: string; model?: ModelSelection; requestId: string } | { operation: 'prompt'; sessionId: string; text: string; requestId: string; workspaceId: string; options?: PromptOptions; staged?: StagedUpload[]; fileReservation?: FileUploadReservation } | { operation: 'cancel'; sessionId: string; requestId: string; workspaceId: string; expectedCursor: number } | { operation: 'mutate'; sessionId: string; requestId: string; workspaceId: string; mutation: SessionMutation };
   // RFC UUID-shaped deterministic identity: upstream dedup is per session, not
   // per device. Mobile receipts and HTTP request IDs remain device-local.
   function upstreamRequestId(deviceId: string, requestId: string): string {
@@ -210,7 +210,7 @@ export async function createHostServer(options: HostServerOptions): Promise<Mobi
           // Record both the requested and returned IDs only after the adapter
           // settles: a host stop closes SQLite, and a failed create must not leave
           // a phantom blank-session exception behind.
-          result = await adapter.createSession({ workspaceId: command.workspaceId, requestId: command.requestId, ...(command.presetId ? { presetId: command.presetId } : {}) }, controller.signal, command.workspaceId);
+          result = await adapter.createSession({ workspaceId: command.workspaceId, requestId: command.requestId, ...(command.presetId ? { presetId: command.presetId } : {}), ...(command.model ? { model: command.model } : {}) }, controller.signal, command.workspaceId);
           if (closing || timedOut) return undefined;
           state.rememberMobileSession('session-' + command.requestId.toLowerCase());
           state.rememberMobileSession(result.sessionId!);
@@ -787,11 +787,12 @@ export async function createHostServer(options: HostServerOptions): Promise<Mobi
       if (!isRequestId(body.requestId)) throw new HostError('invalid_request');
       const requestId = body.requestId.toLowerCase();
       let operation: Command['operation'], canonicalPayload: Record<string, unknown>;
-      let mutation: SessionMutation | undefined;
+      let mutation: SessionMutation | undefined, createModel: ModelSelection | undefined;
       if (segments.length === 1) {
-        keys(body, ['requestId', 'workspaceId', 'presetId'], ['requestId', 'workspaceId']);
+        keys(body, ['requestId', 'workspaceId', 'presetId', 'model'], ['requestId', 'workspaceId']);
         if (typeof body.workspaceId !== 'string' || (body.presetId !== undefined && (typeof body.presetId !== 'string' || !body.presetId || body.presetId.length > 256 || /[\x00-\x1f\x7f]/.test(body.presetId)))) throw new HostError('invalid_request');
-        operation = 'create'; canonicalPayload = { workspaceId: body.workspaceId, presetId: body.presetId ?? null };
+        if (body.model !== undefined) createModel = parseModelSelection(body.model);
+        operation = 'create'; canonicalPayload = { workspaceId: body.workspaceId, presetId: body.presetId ?? null, ...(createModel ? { model: createModel } : {}) };
       } else if (segments.length === 3 && segments[2] === 'messages') {
         keys(body, ['requestId', 'text', 'delivery', 'uploadIds'], ['requestId', 'text']);
         if (typeof body.text !== 'string' || (!body.text.trim() && !(Array.isArray(body.uploadIds) && body.uploadIds.length)) || Buffer.byteLength(body.text, 'utf8') > 32768 || /\x00/.test(body.text) || (body.delivery !== undefined && !['queue', 'steer'].includes(body.delivery as string)) || (body.uploadIds !== undefined && (!Array.isArray(body.uploadIds) || body.uploadIds.length > 20 || body.uploadIds.some(id => !identifier(id)) || new Set(body.uploadIds).size !== body.uploadIds.length))) throw new HostError(typeof body.text === 'string' && Buffer.byteLength(body.text, 'utf8') > 32768 ? 'payload_too_large' : 'invalid_request');
@@ -819,13 +820,14 @@ export async function createHostServer(options: HostServerOptions): Promise<Mobi
       if (state.getCommand(device.deviceId, requestId)) { await replay(); return; }
       let admittedHere = false;
       try {
+      if (operation === 'create' && createModel && adapter.phoneCapabilities?.().createModelSelection !== true) throw new HostError('invalid_request');
       if (body.delivery === 'steer' && !adapter.phoneCapabilities?.().steer) throw new HostError('unavailable');
       if (mutation) { const capability = mutation.kind === 'answer' ? 'questions' : mutation.kind === 'model' ? 'models' : mutation.kind; if (!adapter.phoneCapabilities?.()[capability] || (mutation.kind === 'answer' && mutation.skip && !adapter.phoneCapabilities?.().questionSkip)) throw new HostError('unavailable'); }
       let command: Command;
       if (segments.length === 1) {
-        keys(body, ['requestId', 'workspaceId', 'presetId'], ['requestId', 'workspaceId']);
+        keys(body, ['requestId', 'workspaceId', 'presetId', 'model'], ['requestId', 'workspaceId']);
         if (typeof body.workspaceId !== 'string' || (body.presetId !== undefined && (typeof body.presetId !== 'string' || !body.presetId || body.presetId.length > 256 || /[\x00-\x1f\x7f]/.test(body.presetId)))) throw new HostError('invalid_request');
-        command = { operation: 'create', requestId, workspaceId: body.workspaceId, ...(body.presetId !== undefined ? { presetId: body.presetId as string } : {}) };
+        command = { operation: 'create', requestId, workspaceId: body.workspaceId, ...(body.presetId !== undefined ? { presetId: body.presetId as string } : {}), ...(createModel ? { model: createModel } : {}) };
       } else if (segments.length === 3) {
         const snapshot = await sessionSnapshot(segments[1]!, device.deviceId, signal, operation !== 'prompt' && mutation?.kind !== 'answer');
         await checkScope(device.deviceId, snapshot.session.workspaceId, true, true);
