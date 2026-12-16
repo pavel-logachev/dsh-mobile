@@ -2,8 +2,8 @@ import { PhoneProjection, sessionModel, mutationAnswer } from './phone-projectio
 import { derivePromptOutcomes, provenTerminal, restorePromptCheckpoint } from './prompt-outcomes.ts';
 import type { PromptJournal, PromptLookup, OutcomeCheckpoint } from './prompt-outcomes.ts';
 import { createHash } from 'node:crypto';
-import { attachmentRefs, questionsOf, queueOf, record, validateAnswer, safeFileMime, UPLOAD_LIMIT, IMAGE_MIMES } from './phone.ts';
-import type { PendingQuestion, SessionMutation, ModelCatalog, ModelSelection, PromptOptions, UploadedAttachment, AttachmentRef, ImageMime } from './phone.ts';
+import { attachmentRefs, questionsOf, queueOf, record, validateAnswer, safeFileMime, UPLOAD_LIMIT, IMAGE_MIMES, projectStatistics } from './phone.ts';
+import type { PendingQuestion, SessionMutation, ModelCatalog, ModelSelection, PromptOptions, UploadedAttachment, AttachmentRef, ImageMime, PresentedDeliverable, DeliverableContent, SessionStatistics } from './phone.ts';
 import type { QuestionBridge } from './question-bridge.ts';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
@@ -17,6 +17,8 @@ import type { ChatMessage, FileUploadReservation, HostAdapter, HostSession, Host
 import { isCompatibleDshVersion } from './compatibility.ts';
 export { COMPATIBLE_DSH_VERSIONS } from './compatibility.ts';
 const MAX_MESSAGES = 100;
+const MAX_DELIVERABLES = 60;
+const MAX_DELIVERABLE_TEXT_BYTES = 1_000_000;
 // Includes the opening page. page() is message-aligned, so event/byte counts vary.
 const MAX_HISTORY_PAGES = 16;
 const MAX_HISTORY_BYTES = 16 * 1024 * 1024;
@@ -51,6 +53,11 @@ export interface DshSessionSummary {
   readonly parentSessionId?: string;
   readonly projections?: { readonly values: Readonly<Record<string, unknown>> };
 }
+export interface DshModelCatalog {
+  default?: ModelSelection;
+  groups: readonly { id: string; models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string; name: string }[]; defaultEffort?: string } }[] }[];
+}
+export interface DshModelController { catalog(): Promise<DshModelCatalog>; }
 export interface DshSessionController {
   list(request: Record<string, never>, signal: AbortSignal): Promise<{ readonly items: readonly DshSessionSummary[] }>;
   follow(request: { address: { kind: 'session'; sessionId: string }; assistantStream: true; maxMessages: number }, signal: AbortSignal): AsyncIterable<unknown>;
@@ -62,13 +69,20 @@ export interface DshSessionController {
   resolveAgent?(sessionId: string): Promise<{ agent: unknown } | { error: unknown }>;
   rename?(request: { sessionId: string; title: string }): Promise<unknown>;
   updateQueue?(request: { sessionId: string; itemId: string; action: { kind: 'remove' | 'steer' } }): Promise<unknown>;
-  modelCatalog?(): Promise<{ default: ModelSelection; groups: readonly { id: string; models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string; name: string }[] } }[] }[] }>;
+  modelCatalog?(): Promise<DshModelCatalog>;
   selectModel?(request: ModelSelection & { sessionId: string }): Promise<unknown>;
   attachment?(request: { sessionId: string; attachmentId: string }): Promise<{ attachment: { attachmentId: string; mediaType: ImageMime; bytes: number; name?: string }; data: string }>;
   cancel(request: { sessionId: string }): unknown;
 }
 export interface DshAgentPresets {
   remoteExportList(): Promise<{ readonly presets: readonly { id: string; name?: string; broken?: string }[] }>;
+}
+export interface DshAgentTeams {
+  setEnabled(agent: unknown, enabled: boolean, signal?: AbortSignal): Promise<void>;
+}
+export interface DshWorkspaceFiles {
+  scopeOf(sessionId: string, signal?: AbortSignal): Promise<{ sessionId: string; workspaceRoot: string } | undefined>;
+  read(scope: { sessionId: string; workspaceRoot: string }, path: string, range: { offset?: number; limit?: number }, signal: AbortSignal): Promise<{ text: string; lines: number; eof: boolean; bytes?: number }>;
 }
 export type DshObservation = { type: 'event'; event: unknown } | { type: 'assistant-stream'; frame: unknown } | { type: 'status'; running: boolean };
 export interface DshEvents {
@@ -81,6 +95,12 @@ export interface DshAdapterOptions {
   /** Explicit operator-declared version, NOT automatically discovered or inferred from method names. */
   dshVersion: string;
   sessionController: DshSessionController;
+  /** Newer DSH exposes the model catalog through the modelController Cordis service. */
+  modelCatalog?: () => Promise<DshModelCatalog>;
+  /** DSH Agent Teams is optional; absent compositions keep the capability off. */
+  agentTeams?: DshAgentTeams;
+  /** Session-scoped reader for text files explicitly presented by the present tool. */
+  workspaceFiles?: DshWorkspaceFiles;
   agentPresets?: DshAgentPresets;
   questionBridge?: QuestionBridge;
   answerContinued?: (sessionId: string, callId: string, answer: import('./phone.ts').QuestionAnswer) => Promise<boolean>;
@@ -161,6 +181,7 @@ interface CanonicalWorkspace extends WorkspaceConfig { key: string }
 interface WireEvent { type: string; seq: number; time: number; data: unknown; ignorable?: true; surfaceOp?: unknown }
 interface SurfaceNode { seq: number; message?: ChatMessage }
 interface Provisional { id: string; turn: number; step: number; nextIndex: number; createdAt: number; bytes: number; blocks: Map<number, string> }
+interface ReceivedPresented extends PresentedDeliverable { path: string }
 const KNOWN_LOG_TYPES = new Set([
   'agent-preset/selected', 'agent/inbox/spliced', 'approval/asked', 'approval/decided', 'approval/policy',
   'assistant/attempt', 'command/done', 'command/run', 'compaction/end', 'compaction/prune', 'compaction/start',
@@ -186,6 +207,7 @@ export const HISTORY_CUT_NOTICE = 'This bounded history crosses a DSH surface re
 function phoneError(error: unknown): unknown {
   const code = record(error)?.code;
   if (['session/queue-item-not-found', 'session/steer-unavailable', 'REPLY_QUEUED'].includes(code as string)) return new HostError('conflict');
+  if (code === 'TEAM_LEAD_REQUIRED') return new HostError('invalid_request');
   if (['session/not-found', 'CALLER_NOT_LIVE', 'DELEGATED_CALLER'].includes(code as string)) return new HostError('not_found');
   if (['session/model-unavailable', 'session/attachment-invalid', 'gateway/bad-request', 'BAD_ANSWER', 'TOO_MANY_IMAGES', 'IMAGES_TOO_LARGE', 'UNSUPPORTED_IMAGE_TYPE', 'INVALID_IMAGE_BASE64', 'INVALID_IMAGE', 'IMAGE_TYPE_MISMATCH', 'IMAGE_TOO_LARGE', 'IMAGE_TOO_MANY_PIXELS', 'IMAGE_DIMENSION_TOO_LARGE'].includes(code as string)) return new HostError('invalid_request');
   return error;
@@ -265,6 +287,9 @@ class Transcript {
   private retentionCut = false;
   private phoneInbox: Record<string, unknown> = {};
   private phoneQuestions: PendingQuestion[] = [];
+  private presented: ReceivedPresented[] = [];
+  private teamMode: boolean | null = null;
+  private statistics: SessionStatistics | undefined;
   phoneSnapshot(): HostSnapshot {
     const snapshot = this.snapshot();
     if (this.unsupported || this.gap || this.historyCut) return snapshot;
@@ -281,6 +306,10 @@ class Transcript {
     this.retentionCut = retentionCut;
     if (retentionCut) { this.historyCut = true; this.hasMore = true; }
     const values = object(object(frame.projections)?.values);
+    const team = object(values?.agentTeam);
+    this.teamMode = typeof team?.enabled === 'boolean' ? team.enabled : null;
+    this.presented = [];
+    this.statistics = projectStatistics(values);
     this.phoneInbox = retentionCut ? {} : structuredClone(object(values?.inbox) ?? {});
     this.phoneQuestions = retentionCut ? [] : questionsOf(object(values?.userQuestions)?.active);
     if (typeof values?.title === 'string') this.session.title = retentionCut ? boundedTitle(values.title) : values.title;
@@ -354,6 +383,8 @@ class Transcript {
     // Surface ancestry is independent of newest control events. Continue folding
     // turn/approval/question state even when an old replacement exceeds budget.
     const data = object(event.data);
+    if (event.type === 'team/mode' && typeof data?.enabled === 'boolean') this.teamMode = data.enabled;
+    if (event.type === 'deliverables/presented') this.addPresented(event.seq, data);
     if (live && event.type === 'agent/inbox/spliced' && ['next-turn', 'next-step'].includes(data?.target as string)) {
       const target = data!.target as string;
       if (Number.isSafeInteger(data?.start) && Array.isArray(data?.inserted)) {
@@ -417,6 +448,40 @@ class Transcript {
       if (typeof message?.toolCallId === 'string') this.questions.delete(message.toolCallId);
     }
   }
+  private addPresented(seq: number, data: Record<string, unknown> | undefined): void {
+    const files = data?.files;
+    if (!Array.isArray(files)) return;
+    for (const [index, raw] of files.slice(0, 1000).entries()) {
+      if (!Number.isSafeInteger(index) || index < 0 || index > 1000) continue;
+      const file = object(raw);
+      if (!file || typeof file.path !== 'string' || !file.path || file.path.length > 32768 || file.path.includes('\0')) continue;
+      const id = `${seq}:${index}`;
+      if (this.presented.some(item => item.id === id)) continue;
+      let name = file.path.split(/[\\/]/).filter(Boolean).at(-1) ?? 'file';
+      name = name.replace(/[\x00-\x1f\x7f]/g, '').trim();
+      if (!name) name = 'file';
+      // Bound the display label without exposing any host directory component.
+      let bounded = '';
+      for (const char of name) {
+        if (Buffer.byteLength(bounded + char) > 256) break;
+        bounded += char;
+      }
+      name = bounded || 'file';
+      let description = typeof file.description === 'string' ? file.description.trim() : undefined;
+      if (description === '') description = undefined;
+      if (description !== undefined && Buffer.byteLength(description) > 2048) {
+        let clipped = '';
+        for (const char of description) {
+          if (Buffer.byteLength(clipped + char) > 2032) break;
+          clipped += char;
+        }
+        description = clipped + '…';
+      }
+      this.presented.push({ id, name, ...(description !== undefined ? { description } : {}), path: file.path });
+    }
+    if (this.presented.length > MAX_DELIVERABLES) this.presented = this.presented.slice(-MAX_DELIVERABLES);
+  }
+  deliverablePath(id: string): string | undefined { return this.presented.find(item => item.id === id)?.path; }
   private stream(value: unknown): void {
     const frame = object(value);
     if (!frame || typeof frame.revision !== 'number' || typeof frame.attemptId !== 'string' || this.unsupported || this.retentionCut || this.gap) return;
@@ -492,6 +557,9 @@ class Transcript {
       ...(knownActivity && this.running && this.turn ? { activityDetail: { turnStartedAt: this.turn.startedAt, ...([...this.calls.values()].at(-1) ? { tool: [...this.calls.values()].at(-1)! } : {}) } } : {}),
       ...(this.unsupported ? { notice: UNKNOWN_NOTICE } : this.historyCut ? { notice: HISTORY_CUT_NOTICE } : this.gap ? { notice: GAP_NOTICE } : waiting ? { notice: WAIT_NOTICE } : {}),
       ...(this.failure ? { failure: { ...this.failure } } : {}),
+      ...(!ambiguous && this.teamMode !== null ? { teamMode: this.teamMode } : {}),
+      ...(!ambiguous && this.presented.length ? { deliverables: this.presented.map(({ id, name, description }) => ({ id, name, ...(description !== undefined ? { description } : {}) })) } : {}),
+      ...(this.statistics ? { statistics: structuredClone(this.statistics) } : {}),
     };
   }
 }
@@ -996,11 +1064,16 @@ export class DshAdapter implements HostAdapter {
     } catch (error) { if (!active.aborted) throw error; }
     finally { unsubscribe?.(); wake = () => {}; queue = []; }
   }
-  async createSession(input: { workspaceId: string; presetId?: string; requestId: string }, signal: AbortSignal, expectedWorkspaceId: string): Promise<{ sessionId: string }> {
+  async createSession(input: { workspaceId: string; presetId?: string; requestId: string; model?: ModelSelection; teamMode?: boolean }, signal: AbortSignal, expectedWorkspaceId: string): Promise<{ sessionId: string }> {
     const active = this.signal(signal); active.throwIfAborted();
     if (!isUuid(input.requestId)) throw new HostError('invalid_request');
     if (!expectedWorkspaceId || input.workspaceId !== expectedWorkspaceId) throw new HostError('not_found');
     if (input.presetId !== undefined && !(await this.listPresets(active)).some((item) => item.id === input.presetId)) throw new HostError('invalid_request');
+    if (input.model) {
+      if (!this.options.sessionController.selectModel) throw new HostError('invalid_request');
+      await this.validateModelSelection(input.model, active);
+    }
+    if (input.teamMode !== undefined && (!this.options.agentTeams || !this.options.sessionController.resolveAgent)) throw new HostError('invalid_request');
     // Resolve the owner source AFTER asynchronous preset preparation, at admission.
     const view = await this.source.list();
     const workspace = view.find((item) => item.id === expectedWorkspaceId);
@@ -1014,7 +1087,34 @@ export class DshAdapter implements HostAdapter {
     // rc.2 attaches a new session to the sidebar ONLY on its workspaceId lane.
     // Explicit mobile IDs are not DSH IDs and must retain the legacy cwd lane.
     const target = this.source.kind === 'dsh-registry' ? { workspaceId: workspace.id } : { cwd: workspace.path };
-    return this.options.sessionController.create({ ...target, sessionId: `session-${input.requestId.toLowerCase()}`, ...(input.presetId !== undefined ? { agentPreset: input.presetId } : {}) });
+    const created = await this.options.sessionController.create({ ...target, sessionId: `session-${input.requestId.toLowerCase()}`, ...(input.presetId !== undefined ? { agentPreset: input.presetId } : {}) });
+    if (input.model) {
+      // Create and selectModel are separate DSH calls. Both are complete before the composite
+      // receipt is accepted; a failure here leaves a possibly-created blank session, so mark
+      // it indeterminate (503 -> uncertain) rather than claiming a clean rejection.
+      active.throwIfAborted();
+      try {
+        await this.options.sessionController.selectModel!({ sessionId: created.sessionId, ...input.model });
+        active.throwIfAborted();
+      } catch (error) {
+        if (active.aborted) throw error;
+        throw new HostError('unavailable');
+      }
+    }
+    if (input.teamMode !== undefined) {
+      active.throwIfAborted();
+      try {
+        const resolved = await this.options.sessionController.resolveAgent!(created.sessionId);
+        active.throwIfAborted();
+        if ('error' in resolved) throw new HostError('unavailable');
+        await this.options.agentTeams!.setEnabled(resolved.agent, input.teamMode, active);
+        active.throwIfAborted();
+      } catch (error) {
+        if (active.aborted) throw error;
+        throw new HostError('unavailable');
+      }
+    }
+    return created;
   }
   private phoneSnapshot(transcript: Transcript): HostSnapshot {
     const snapshot = transcript.phoneSnapshot();
@@ -1044,22 +1144,39 @@ export class DshAdapter implements HostAdapter {
     snapshot.session.waitingForAnswer = (snapshot.pendingQuestions?.length ?? 0) > 0;
     return snapshot;
   }
+  private async readModelCatalog(active: AbortSignal): Promise<DshModelCatalog> {
+    const c = this.options.sessionController;
+    const read = this.options.modelCatalog ?? (c.modelCatalog ? () => c.modelCatalog!() : undefined);
+    if (!read) throw new HostError('unavailable');
+    const catalog = await read();
+    active.throwIfAborted();
+    return catalog;
+  }
+  private async validateModelSelection(selection: ModelSelection, active: AbortSignal): Promise<void> {
+    const catalog = await this.readModelCatalog(active);
+    const model = catalog.groups.find(group => group.id === selection.provider)?.models.find(item => item.id === selection.model);
+    if (!model) throw new HostError('invalid_request');
+    if (selection.reasoningEffort !== undefined && !model.reasoning?.efforts.some(effort => effort.id === selection.reasoningEffort)) throw new HostError('invalid_request');
+  }
   phoneCapabilities() {
     const c = this.options.sessionController;
-    return { steer: true, queue: !!c.updateQueue, rename: !!c.rename, models: !!c.modelCatalog && !!c.selectModel, questions: !!this.options.questionBridge && !!this.options.answerContinued, questionSkip: !!this.options.questionBridge && !!this.options.answerContinued, fileDownload: !!this.options.attachments?.readFileStream, attachments: !!this.options.fileUploads && !!this.options.attachments && !!c.attachment };
+    const canChooseModel = (!!this.options.modelCatalog || !!c.modelCatalog) && !!c.selectModel;
+    return { steer: true, queue: !!c.updateQueue, rename: !!c.rename, models: canChooseModel, createModelSelection: canChooseModel,
+      teamMode: !!this.options.agentTeams && !!c.resolveAgent, deliverables: !!this.options.workspaceFiles, statistics: true,
+      questions: !!this.options.questionBridge && !!this.options.answerContinued, questionSkip: !!this.options.questionBridge && !!this.options.answerContinued, fileDownload: !!this.options.attachments?.readFileStream, attachments: !!this.options.fileUploads && !!this.options.attachments && !!c.attachment };
   }
   async models(signal: AbortSignal): Promise<ModelCatalog> {
-    const active = this.signal(signal), c = this.options.sessionController;
-    if (!c.modelCatalog) throw new HostError('unavailable');
-    const catalog = await c.modelCatalog(); active.throwIfAborted();
+    const active = this.signal(signal);
+    const catalog = await this.readModelCatalog(active);
     const items: ModelCatalog['items'] = [];
     for (const group of catalog.groups) for (const model of group.models) {
       if (items.length >= 1000) throw new HostError('payload_too_large');
       let supportsImages: boolean | null = null;
       if (this.options.modelInfo) { try { const info = await this.options.modelInfo(group.id, model.id, active); supportsImages = info.inputModalities ? info.inputModalities.includes('image') : null; } catch { active.throwIfAborted(); } }
-      items.push({ provider: group.id, id: model.id, name: model.name, supportsImages, ...(model.reasoning ? { reasoningEfforts: model.reasoning.efforts.map(e => ({ id: e.id, name: e.name })) } : {}) });
+      items.push({ provider: group.id, id: model.id, name: model.name, supportsImages,
+        ...(model.reasoning ? { reasoningEfforts: model.reasoning.efforts.map(e => ({ id: e.id, name: e.name })), ...(model.reasoning.defaultEffort !== undefined ? { defaultEffort: model.reasoning.defaultEffort } : {}) } : {}) });
     }
-    return { items, default: catalog.default };
+    return { items, ...(catalog.default !== undefined ? { default: catalog.default } : {}) };
   }
   async mutateSession(sessionId: string, mutation: SessionMutation, signal: AbortSignal, expectedWorkspaceId: string): Promise<void> {
     const active = this.signal(signal), c = this.options.sessionController;
@@ -1075,6 +1192,13 @@ export class DshAdapter implements HostAdapter {
       switch (mutation.kind) {
         case 'queue': if (!c.updateQueue) throw new HostError('unavailable'); await c.updateQueue({ sessionId, itemId: mutation.itemId, action: { kind: mutation.action } }); break;
         case 'rename': if (!c.rename) throw new HostError('unavailable'); await c.rename({ sessionId, title: mutation.title }); break;
+        case 'teamMode': {
+          if (!this.options.agentTeams || !c.resolveAgent) throw new HostError('unavailable');
+          const resolved = await c.resolveAgent(sessionId); active.throwIfAborted();
+          if ('error' in resolved) throw new HostError('not_found');
+          await this.options.agentTeams.setEnabled(resolved.agent, mutation.enabled, active); active.throwIfAborted();
+          break;
+        }
         case 'model': {
           if (!c.selectModel) throw new HostError('unavailable');
           const catalog = await this.models(active), model = catalog.items.find(m => m.id === mutation.model && m.provider === mutation.provider);
@@ -1234,6 +1358,34 @@ export class DshAdapter implements HostAdapter {
       await this.permitted(sessionId, active, expectedWorkspaceId); active.throwIfAborted(); this.checkCurrent(view, sessionId);
       return { data, ref: { id: a.attachmentId, name: a.name ?? 'image', size: a.bytes, mime: a.mediaType, kind: 'image' } };
     } catch (error) { throw phoneError(error); }
+  }
+  async deliverable(sessionId: string, deliverableId: string, signal: AbortSignal, expectedWorkspaceId: string): Promise<DeliverableContent> {
+    const active = this.signal(signal), files = this.options.workspaceFiles;
+    if (!files) throw new HostError('unavailable');
+    if (!/^\d+:\d+$/.test(deliverableId)) throw new HostError('not_found');
+    const { view } = await this.permitted(sessionId, active, expectedWorkspaceId); active.throwIfAborted(); this.checkCurrent(view, sessionId);
+    const opened = await this.open(sessionId, active); active.throwIfAborted(); this.checkCurrent(opened.view, sessionId);
+    const visible = this.phoneSnapshot(opened.transcript).deliverables?.find(item => item.id === deliverableId);
+    const path = opened.transcript.deliverablePath(deliverableId);
+    if (!visible || !path) throw new HostError('not_found');
+    try {
+      const scope = await files.scopeOf(sessionId, active); active.throwIfAborted();
+      if (!scope || scope.sessionId !== sessionId) throw new HostError('not_found');
+      const result = await files.read(scope, path, { offset: 1 }, active);
+      active.throwIfAborted();
+      if (Buffer.byteLength(result.text, 'utf8') > MAX_DELIVERABLE_TEXT_BYTES || !Number.isSafeInteger(result.lines) || result.lines < 0 || typeof result.eof !== 'boolean') throw new HostError('payload_too_large');
+      await this.permitted(sessionId, active, expectedWorkspaceId); active.throwIfAborted(); this.checkCurrent(view, sessionId);
+      return { ...visible, text: result.text, lines: result.lines, eof: result.eof,
+        ...(typeof result.bytes === 'number' && Number.isSafeInteger(result.bytes) && result.bytes >= 0 ? { bytes: result.bytes } : {}) };
+    } catch (error) {
+      if (error instanceof HostError) throw error;
+      active.throwIfAborted();
+      const code = object(error)?.code;
+      if (code === 'workspace-file/not-found' || code === 'workspace-file/not-regular-file') throw new HostError('not_found');
+      if (code === 'workspace-file/not-text') throw new HostError('unsupported_media_type');
+      if (code === 'workspace-file/too-large') throw new HostError('payload_too_large');
+      throw new HostError('unavailable');
+    }
   }
   async prompt(sessionId: string, text: string, requestId: string, signal: AbortSignal, expectedWorkspaceId: string, options?: PromptOptions): Promise<void> {
     const active = this.signal(signal);
