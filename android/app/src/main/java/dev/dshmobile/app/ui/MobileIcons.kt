@@ -19,6 +19,12 @@ object MobileIcons {
     val Question = outline("Question") { moveTo(21f, 12f); curveTo(21f, 24f, 3f, 24f, 3f, 12f); curveTo(3f, 0f, 21f, 0f, 21f, 12f); moveTo(9f, 8f); curveTo(9f, 4f, 17f, 6f, 14f, 10f); lineTo(12f, 12f); lineTo(12f, 14f); moveTo(12f, 17f); lineTo(12.1f, 17f) }
     val Model = outline("Model") { moveTo(5f, 5f); lineTo(19f, 5f); lineTo(19f, 19f); lineTo(5f, 19f); close(); moveTo(9f, 9f); lineTo(15f, 9f); lineTo(15f, 15f); lineTo(9f, 15f); close(); moveTo(9f, 2f); lineTo(9f, 5f); moveTo(15f, 2f); lineTo(15f, 5f); moveTo(9f, 19f); lineTo(9f, 22f); moveTo(15f, 19f); lineTo(15f, 22f) }
     val Stats = outline("Stats") { moveTo(4f, 20f); lineTo(20f, 20f); moveTo(6f, 20f); lineTo(6f, 13f); moveTo(12f, 20f); lineTo(12f, 5f); moveTo(18f, 20f); lineTo(18f, 10f) }
+    val Dollar = outline("Dollar") {
+        moveTo(16.5f, 5f); curveTo(15f, 3.7f, 13.5f, 3f, 12f, 3f); curveTo(9.2f, 3f, 7f, 4.8f, 7f, 7.2f)
+        curveTo(7f, 9.8f, 9f, 10.7f, 12f, 11.5f); curveTo(15f, 12.3f, 17f, 13.3f, 17f, 16f)
+        curveTo(17f, 18.4f, 14.8f, 20.2f, 12f, 20.2f); curveTo(10.3f, 20.2f, 8.5f, 19.6f, 7f, 18.5f)
+        moveTo(12f, 1.5f); lineTo(12f, 22f)
+    }
     val Share = outline("Share") { moveTo(12f, 16f); lineTo(12f, 2f); moveTo(7f, 7f); lineTo(12f, 2f); lineTo(17f, 7f); moveTo(5f, 11f); lineTo(5f, 22f); lineTo(19f, 22f); lineTo(19f, 11f) }
     val Download = outline("Download") { moveTo(12f, 2f); lineTo(12f, 16f); moveTo(7f, 11f); lineTo(12f, 16f); lineTo(17f, 11f); moveTo(4f, 18f); lineTo(4f, 22f); lineTo(20f, 22f); lineTo(20f, 18f) }
     val Menu = outline("Menu") {

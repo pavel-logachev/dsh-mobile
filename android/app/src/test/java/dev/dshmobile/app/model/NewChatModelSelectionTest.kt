@@ -2,7 +2,9 @@ package dev.dshmobile.app.model
 
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,5 +40,12 @@ class NewChatModelSelectionTest {
         val value = Json { ignoreUnknownKeys = true }.decodeFromString<ModelCatalog>(text)
         assertTrue(value.items[0].defaultEffort == "high")
         assertTrue(value.items[1].defaultEffort == null)
+    }
+
+    @Test fun `current effort uses the explicit choice or the model default`() {
+        assertEquals("Low", currentEffortName(ModelSelection("provider", "model", "low"), catalog))
+        assertEquals("High", currentEffortName(ModelSelection("provider", "model"), catalog))
+        assertEquals("max", currentEffortName(ModelSelection("provider", "model", "max"), null))
+        assertNull(currentEffortName(null, catalog))
     }
 }

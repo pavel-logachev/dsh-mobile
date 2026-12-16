@@ -50,7 +50,7 @@ class ChatStatsScreenTest {
         } }
     }
 
-    @Test fun `statistics screen shows the local DSH readings, tariff dots and closes`() {
+    @Test fun `statistics screen shows the local DSH readings, tariff icons and closes`() {
         var closed = false
         compose.setContent { MaterialTheme { ChatStatsScreen(sampleStats, isPeak = true) { closed = true } } }
         capture("chat-stats-screen-peak")
@@ -85,11 +85,12 @@ class ChatStatsEntryTest {
     private class Repo : MobileRepository {
         override val state = MutableStateFlow(MobileState(
             paired = true, connection = ConnectionState.ONLINE,
-            capabilities = MobileCapabilities(true, true, false, false, false, false, false, false, statistics = true),
+            capabilities = MobileCapabilities(true, true, false, false, false, false, false, false, models = true, statistics = true),
             workspaces = listOf(Workspace("w", "dsh-mobile", true)),
             snapshot = SessionSnapshot(
                 SessionSummary("chat", "Synthetic audit", "w", 1, false, true),
-                listOf(ChatMessage("message", "assistant", "Synthetic answer", 1)), 1, false, "idle", statistics = sampleStats,
+                listOf(ChatMessage("message", "assistant", "Synthetic answer", 1)), 1, false, "idle",
+                model = SessionModel("deepseek", "flash", "low"), statistics = sampleStats,
             ),
         ))
         override val acceptedCreate = MutableStateFlow<CreateAcceptance?>(null)
@@ -118,13 +119,13 @@ class ChatStatsEntryTest {
         } }
     }
 
-    @Test fun `chat header shows the tariff dot and overflow menu opens statistics`() {
+    @Test fun `chat header shows the tariff dollar icon and overflow menu shows model effort and opens statistics`() {
         val repo = Repo()
         val vm = MobileViewModel(RuntimeEnvironment.getApplication()) { repo }
         try {
             val initial = repo.state.value
             compose.setContent { MaterialTheme { ChatScreen(initial, vm, "chat", {}, {}) } }
-            compose.onNodeWithTag("chat_peak_dot", useUnmergedTree = true).assertExists()
+            compose.onNodeWithTag("chat_tariff_icon", useUnmergedTree = true).assertExists()
             assertTrue(
                 compose.onAllNodesWithContentDescription("Peak now", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() ||
                     compose.onAllNodesWithContentDescription("Off-peak now", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(),
@@ -132,6 +133,7 @@ class ChatStatsEntryTest {
             capture("chat-header-dot")
             compose.onNodeWithTag("chat_more").performClick()
             compose.onNodeWithTag("chat_stats").assertExists()
+            assertTrue(compose.onAllNodesWithText("flash (low)", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
             assertTrue(
                 compose.onAllNodesWithText("off-peak", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() ||
                     compose.onAllNodesWithText("peak", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(),

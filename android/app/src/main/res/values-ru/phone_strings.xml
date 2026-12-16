@@ -73,6 +73,7 @@
     <string name="mobile_model_effort_title">Усилия рассуждения</string>
     <string name="mobile_model_effort_default">По умолчанию для модели</string>
     <string name="mobile_model_effort_default_named">По умолчанию · %1$s</string>
+    <string name="mobile_model_with_effort">%1$s (%2$s)</string>
     <string name="mobile_team_label">Включить командную работу агентов</string>
     <string name="mobile_team_description">Координация работы и прогресса агентов через общую доску задач. Даёт лучший результат на сложных задачах, но расходует больше токенов.</string>
     <string name="mobile_stats_title">Статистика сессии</string>

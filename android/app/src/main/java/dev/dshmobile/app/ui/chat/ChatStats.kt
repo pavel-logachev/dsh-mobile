@@ -15,8 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,18 +50,17 @@ internal fun rememberIsPeakNow(): Boolean {
 }
 
 @Composable
-internal fun PeakDot(isPeak: Boolean, modifier: Modifier = Modifier, current: Boolean = true) {
+internal fun TariffIcon(isPeak: Boolean, modifier: Modifier = Modifier, current: Boolean = true) {
     val description = if (current) stringResource(if (isPeak) R.string.mobile_stats_peak_now else R.string.mobile_stats_offpeak_now)
     else stringResource(if (isPeak) R.string.mobile_stats_peak else R.string.mobile_stats_offpeak)
-    Box(modifier.size(8.dp).clip(CircleShape)
-        .background(if (isPeak) LocalMobileColors.current.warningIndicator else LocalMobileColors.current.success)
-        .semantics { contentDescription = description })
+    Icon(MobileIcons.Dollar, description, modifier.size(16.dp),
+        tint = if (isPeak) LocalMobileColors.current.warningIndicator else LocalMobileColors.current.success)
 }
 
 @Composable
-internal fun PeakStatusLabel(isPeak: Boolean, modifier: Modifier = Modifier, dotModifier: Modifier = Modifier) {
+internal fun PeakStatusLabel(isPeak: Boolean, modifier: Modifier = Modifier, iconModifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        PeakDot(isPeak, dotModifier)
+        TariffIcon(isPeak, iconModifier)
         Text(stringResource(if (isPeak) R.string.mobile_stats_peak else R.string.mobile_stats_offpeak),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -207,7 +204,7 @@ private fun RatesCard(rates: CostRates?) {
     SectionCard(stringResource(R.string.mobile_stats_rates), stringResource(R.string.mobile_stats_rates_columns)) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PeakDot(false, current = false)
+                TariffIcon(false, current = false)
                 Text(stringResource(R.string.mobile_stats_offpeak), style = MaterialTheme.typography.bodySmall)
             }
             Text("${formatRateUsd(rates.cacheHit.offPeak)} / ${formatRateUsd(rates.cacheMiss.offPeak)} / ${formatRateUsd(rates.output.offPeak)}",
@@ -215,7 +212,7 @@ private fun RatesCard(rates: CostRates?) {
         }
         Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PeakDot(true, current = false)
+                TariffIcon(true, current = false)
                 Text(stringResource(R.string.mobile_stats_peak), style = MaterialTheme.typography.bodySmall)
             }
             Text("${formatRateUsd(rates.cacheHit.peak)} / ${formatRateUsd(rates.cacheMiss.peak)} / ${formatRateUsd(rates.output.peak)}",

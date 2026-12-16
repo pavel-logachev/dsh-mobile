@@ -42,6 +42,14 @@ fun validNewChatModelSelection(catalog: ModelCatalog?, selection: ModelSelection
     return selection.reasoningEffort == null || model.reasoningEfforts.any { it.id == selection.reasoningEffort }
 }
 
+/** The effective reasoning effort for display: explicit selection, otherwise the model's declared default. */
+fun currentEffortName(selection: ModelSelection?, catalog: ModelCatalog?): String? {
+    if (selection == null) return null
+    val model = catalog?.items?.firstOrNull { it.provider == selection.provider && it.id == selection.model }
+    val effort = selection.reasoningEffort ?: model?.defaultEffort ?: return null
+    return model?.reasoningEfforts?.firstOrNull { it.id == effort }?.name ?: effort
+}
+
 /** Local URI metadata only; upload bytes are streamed and never written into chat state. */
 @Serializable data class DraftAttachment(val localId: String, val uri: String, val name: String, val size: Long, val mime: String,
     val uploadId: String? = null, val expiresAt: Long = 0, val temporary: Boolean = false)

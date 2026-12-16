@@ -175,10 +175,12 @@ internal fun ModelSheet(catalog: ModelCatalog?, current: ModelSelection?, loadin
                 LazyColumn(Modifier.heightIn(max = 440.dp).selectableGroup()) {
                     items(allItems.filter { search.isBlank() || it.name.contains(search, true) || it.provider.contains(search, true) }, key = { modelCatalogKey(it.provider, it.id) }) { item ->
                         val selected = current?.let { it.provider == item.provider && it.model == item.id } == true
+                        val selectedEffort = if (selected) currentEffortName(current, catalog) else null
+                        val itemLabel = if (selectedEffort != null) stringResource(R.string.mobile_model_with_effort, item.name, selectedEffort) else item.name
                         Row(Modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(10.dp))
                             .selectable(selected, enabled = !busy, role = Role.RadioButton, onClick = { choose(item) })
                             .heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp).testTag("model_${item.id}"), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) { Text(item.name, style = MaterialTheme.typography.bodyLarge); Text(item.provider, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Column(Modifier.weight(1f)) { Text(itemLabel, style = MaterialTheme.typography.bodyLarge); Text(item.provider, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             Box(Modifier.width(28.dp)) { if (item.supportsImages == true) Icon(MobileIcons.Image, stringResource(R.string.mobile_model_supports_images), Modifier.size(18.dp)) }
                             Box(Modifier.width(24.dp)) { if (selected) Icon(MobileIcons.Check, null, Modifier.size(20.dp)) }
                         }

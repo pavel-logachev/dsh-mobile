@@ -3,7 +3,9 @@ package dev.dshmobile.app.ui.newchat
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import dev.dshmobile.app.model.CatalogModel
@@ -46,6 +48,14 @@ class NewChatModelPickerTest {
         compose.onNodeWithTag("effort_default").assertExists()
         compose.onNodeWithTag("effort_high").performClick()
         compose.runOnIdle { assertEquals(ModelSelection("deepseek", "v4", "high"), chosen) }
+    }
+
+    @Test fun `active model row shows its current effort`() {
+        compose.setContent { MaterialTheme {
+            ModelSheet(catalog = catalog, current = ModelSelection("deepseek", "v4", "low"), loading = false, failed = false,
+                busy = false, imagesNeeded = false, onRetry = {}, onDismiss = {}, onSelect = {})
+        } }
+        compose.onNodeWithText("Synthetic V4 (Low)").assertIsDisplayed()
     }
 
     @Test fun `existing chat model sheet toggles Agent teamwork`() {

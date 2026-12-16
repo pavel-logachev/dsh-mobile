@@ -85,6 +85,9 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
     val currentModel = snapshot?.model?.selection()
     LaunchedEffect(snapshot?.session?.id, currentModel) { if (currentModel != null && state.capabilities?.models == true && model.modelCatalog == null) model.loadModels() }
     val modelName = currentModel?.let { selected -> model.modelCatalog?.items?.find { it.provider == selected.provider && it.id == selected.model }?.name ?: selected.model }
+    val modelLabel = currentEffortName(currentModel, model.modelCatalog)?.takeIf { it.isNotBlank() }?.let { effort ->
+        modelName?.let { "$it ($effort)" }
+    } ?: modelName
     val header = snapshot?.session ?: state.sessions.firstOrNull { it.id == requestedSession }
     val statsSummary = statsMenuSummary(snapshot?.statistics)
     val motion = motionEnabled
@@ -120,7 +123,7 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                     }
                     Text(header?.let { workspaceName(state, it.workspaceId) } ?: state.hostName, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (state.capabilities?.statistics == true && header != null) PeakDot(peakNow, Modifier.testTag("chat_peak_dot"))
+                    if (state.capabilities?.statistics == true && header != null) TariffIcon(peakNow, Modifier.testTag("chat_tariff_icon"))
                 }
             }
         }, actions = {
@@ -134,7 +137,7 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                         enabled = PhoneRules.canMutate(state) && !model.interactionBlocked, modifier = Modifier.testTag("chat_rename"), onClick = { more = false; rename = true })
                     if (state.capabilities?.models == true) DropdownMenuItem(text = { Column {
                         Text(stringResource(R.string.mobile_chat_model))
-                        Text(modelName ?: stringResource(R.string.mobile_model_unknown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(modelLabel ?: stringResource(R.string.mobile_model_unknown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } }, leadingIcon = { Icon(MobileIcons.Model, null) }, enabled = PhoneRules.canMutate(state) && !model.interactionBlocked,
                         modifier = Modifier.testTag("chat_model"), onClick = { more = false; openModels() })
                     if (state.capabilities?.statistics == true && snapshot != null) DropdownMenuItem(text = {
@@ -145,7 +148,7 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                         }
                     }, leadingIcon = { Icon(MobileIcons.Stats, null) }, trailingIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            PeakDot(peakNow)
+                            TariffIcon(peakNow)
                             Text(stringResource(if (peakNow) R.string.mobile_stats_peak else R.string.mobile_stats_offpeak),
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
