@@ -177,8 +177,11 @@ private fun PairedApp(
         }
     }
     if (newChat) NewChatSheet(state, preferredProject = project, task = model.newTaskText, onTask = model::editNewTask,
-        onDismiss = { newChat = false }, onCreate = { workspace, preset ->
-            newChat = false; beforeCreate = state.snapshot?.session?.id; creating = true; model.createSession(workspace, preset, model.newTaskText)
+        catalog = model.modelCatalog, modelsLoading = model.modelsLoading, modelsFailed = model.modelsFailed,
+        onLoadModels = model::loadModels, onRetryModels = model::loadModels,
+        onDismiss = { newChat = false }, onCreate = { workspace, preset, selection ->
+            newChat = false; beforeCreate = state.snapshot?.session?.id; creating = true
+            model.createSession(workspace, preset, model.newTaskText, selection)
         })
     if (connection) ConnectionDetails(state, onDismiss = { connection = false }, onRefresh = model::refresh)
 }

@@ -69,6 +69,10 @@
     <string name="mobile_model_search">Search models</string>
     <string name="mobile_model_load_failed">Couldn’t load the model list.</string>
     <string name="mobile_model_empty">No models are available on the computer.</string>
+    <string name="mobile_model_choose_other">Choose another model</string>
+    <string name="mobile_model_effort_title">Reasoning effort</string>
+    <string name="mobile_model_effort_default">Model default</string>
+    <string name="mobile_model_effort_default_named">Model default · %1$s</string>
     <string name="mobile_model_change_failed">Couldn’t change the model.</string>
     <string name="mobile_model_unknown">Model not known yet</string>
     <string name="mobile_attach_too_large_total">Attachments total more than 200 MiB. Remove some to send.</string>

@@ -30,6 +30,27 @@ async function setup(t: any, scopeGate?: () => Promise<void>, dispatchTimeoutMs?
   return { host, pair, request, calls, snapshot, adapter, baseUrl, root };
 }
 
+test('new chat carries an optional initial model selection, replays once and requires the capability flag', async t => {
+  const { adapter, pair, request } = await setup(t);
+  const seen: any[] = [];
+  adapter.createSession = async (input: any) => { seen.push(input); return { sessionId: 'chat' }; };
+  adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, createModelSelection: true, questions: false, attachments: false });
+  const token = pair().deviceToken;
+  const selection = { provider: 'fixture', model: 'model', reasoningEffort: 'high' };
+  const requestId = randomUUID(), body = { requestId, workspaceId: 'w', model: selection };
+  const ok = await request('/sessions', token, body);
+  assert.equal(ok.status, 201);
+  const receipt = await ok.json(); assert.equal(receipt.status, 'accepted'); assert.equal(receipt.result.sessionId, 'chat');
+  assert.deepEqual(seen[0].model, selection);
+  assert.equal((await request('/sessions', token, body)).status, 201); assert.equal(seen.length, 1, 'exact replay never repeats create/select');
+  assert.equal((await request('/sessions', token, { ...body, model: { ...selection, reasoningEffort: 'low' } })).status, 409, 'a changed model is a different canonical payload');
+  const invalid = await request('/sessions', token, { requestId: randomUUID(), workspaceId: 'w', model: { provider: 'fixture', model: 'model', extra: 1 } });
+  assert.equal(invalid.status, 400); assert.equal(seen.length, 1);
+  adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, questions: false, attachments: false });
+  const unsupported = await request('/sessions', token, { requestId: randomUUID(), workspaceId: 'w', model: selection });
+  assert.equal(unsupported.status, 400); assert.equal((await unsupported.json()).error.code, 'invalid_request'); assert.equal(seen.length, 1);
+});
+
 test('question commands authorize, validate against pending schema, replay and expire', async t => {
   const { adapter, snapshot, pair, request, calls } = await setup(t);
   adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, questions: true, attachments: false });

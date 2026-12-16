@@ -141,29 +141,66 @@ internal fun RenameDialog(title: String, busy: Boolean, error: Boolean, onDismis
 internal fun ModelSheet(catalog: ModelCatalog?, current: ModelSelection?, loading: Boolean, failed: Boolean, busy: Boolean, imagesNeeded: Boolean,
     onRetry: () -> Unit, onDismiss: () -> Unit, onSelect: (ModelSelection) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
+    var pendingKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val allItems = catalog?.items.orEmpty()
+    val pending = pendingKey?.let { key -> allItems.firstOrNull { modelCatalogKey(it.provider, it.id) == key } }
+    fun choose(item: CatalogModel) {
+        if (item.reasoningEfforts.isEmpty()) onSelect(ModelSelection(item.provider, item.id))
+        else pendingKey = modelCatalogKey(item.provider, item.id)
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp)) {
-            Text(stringResource(R.string.mobile_model_title), style = MaterialTheme.typography.titleLarge)
-            if (imagesNeeded) Text(stringResource(R.string.mobile_model_images_needed), color = LocalMobileColors.current.warning, style = MaterialTheme.typography.bodySmall)
-            if (loading) Spinner(Modifier.padding(20.dp), size = 20.dp)
-            if (failed) { PhoneError(stringResource(R.string.mobile_model_load_failed)); TextButton(onClick = onRetry) { Text(stringResource(R.string.mobile_retry_generic)) } }
-            if (catalog?.items?.isEmpty() == true) Text(stringResource(R.string.mobile_model_empty))
-            if ((catalog?.items?.size ?: 0) > 8) OutlinedTextField(search, { search = it }, placeholder = { Text(stringResource(R.string.mobile_model_search)) }, modifier = Modifier.fillMaxWidth())
-            LazyColumn(Modifier.heightIn(max = 440.dp).selectableGroup()) {
-                items(catalog?.items.orEmpty().filter { search.isBlank() || it.name.contains(search, true) || it.provider.contains(search, true) }, key = { modelCatalogKey(it.provider, it.id) }) { item ->
-                    val selected = current?.let { it.provider == item.provider && it.model == item.id } == true
-                    Row(Modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(10.dp))
-                        .selectable(selected, enabled = !busy, role = Role.RadioButton, onClick = { onSelect(ModelSelection(item.provider, item.id)) })
-                        .heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp).testTag("model_${item.id}"), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) { Text(item.name, style = MaterialTheme.typography.bodyLarge); Text(item.provider, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        Box(Modifier.width(28.dp)) { if (item.supportsImages == true) Icon(MobileIcons.Image, stringResource(R.string.mobile_model_supports_images), Modifier.size(18.dp)) }
-                        Box(Modifier.width(24.dp)) { if (selected) Icon(MobileIcons.Check, null, Modifier.size(20.dp)) }
+            if (pending == null) {
+                Text(stringResource(R.string.mobile_model_title), style = MaterialTheme.typography.titleLarge)
+                if (imagesNeeded) Text(stringResource(R.string.mobile_model_images_needed), color = LocalMobileColors.current.warning, style = MaterialTheme.typography.bodySmall)
+                if (loading) Spinner(Modifier.padding(20.dp), size = 20.dp)
+                if (failed) { PhoneError(stringResource(R.string.mobile_model_load_failed)); TextButton(onClick = onRetry) { Text(stringResource(R.string.mobile_retry_generic)) } }
+                if (catalog?.items?.isEmpty() == true) Text(stringResource(R.string.mobile_model_empty))
+                if ((catalog?.items?.size ?: 0) > 8) OutlinedTextField(search, { search = it }, placeholder = { Text(stringResource(R.string.mobile_model_search)) }, modifier = Modifier.fillMaxWidth())
+                LazyColumn(Modifier.heightIn(max = 440.dp).selectableGroup()) {
+                    items(allItems.filter { search.isBlank() || it.name.contains(search, true) || it.provider.contains(search, true) }, key = { modelCatalogKey(it.provider, it.id) }) { item ->
+                        val selected = current?.let { it.provider == item.provider && it.model == item.id } == true
+                        Row(Modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(10.dp))
+                            .selectable(selected, enabled = !busy, role = Role.RadioButton, onClick = { choose(item) })
+                            .heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp).testTag("model_${item.id}"), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) { Text(item.name, style = MaterialTheme.typography.bodyLarge); Text(item.provider, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Box(Modifier.width(28.dp)) { if (item.supportsImages == true) Icon(MobileIcons.Image, stringResource(R.string.mobile_model_supports_images), Modifier.size(18.dp)) }
+                            Box(Modifier.width(24.dp)) { if (selected) Icon(MobileIcons.Check, null, Modifier.size(20.dp)) }
+                        }
                     }
                 }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) { Icon(MobileIcons.Image, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.mobile_model_images_legend), style = MaterialTheme.typography.bodySmall) }
+                Text(stringResource(R.string.mobile_model_applies_next_turn), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { pendingKey = null }, enabled = !busy) { Icon(MobileIcons.ChevronLeft, stringResource(R.string.mobile_model_choose_other)) }
+                    Column(Modifier.weight(1f)) { Text(pending.name, style = MaterialTheme.typography.titleLarge); Text(pending.provider, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                Text(stringResource(R.string.mobile_model_effort_title), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMedium)
+                val defaultName = pending.reasoningEfforts.firstOrNull { it.id == pending.defaultEffort }?.name
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp).selectableGroup().testTag("model_effort_picker")) {
+                    val same = current?.provider == pending.provider && current.model == pending.id
+                    EffortRow(if (defaultName != null) stringResource(R.string.mobile_model_effort_default_named, defaultName) else stringResource(R.string.mobile_model_effort_default),
+                        same && current?.reasoningEffort == null, !busy, "effort_default") { onSelect(ModelSelection(pending.provider, pending.id)) }
+                    pending.reasoningEfforts.forEach { effort ->
+                        EffortRow(effort.name, same && current?.reasoningEffort == effort.id, !busy, "effort_${effort.id}") {
+                            onSelect(ModelSelection(pending.provider, pending.id, effort.id))
+                        }
+                    }
+                }
+                Text(stringResource(R.string.mobile_model_applies_next_turn), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) { Icon(MobileIcons.Image, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.mobile_model_images_legend), style = MaterialTheme.typography.bodySmall) }
-            Text(stringResource(R.string.mobile_model_applies_next_turn), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+@Composable
+private fun EffortRow(label: String, selected: Boolean, enabled: Boolean, tag: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(10.dp))
+        .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        .heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        if (selected) Icon(MobileIcons.Check, null, Modifier.size(20.dp))
     }
 }

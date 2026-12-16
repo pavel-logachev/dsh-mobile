@@ -51,6 +51,11 @@ export interface DshSessionSummary {
   readonly parentSessionId?: string;
   readonly projections?: { readonly values: Readonly<Record<string, unknown>> };
 }
+export interface DshModelCatalog {
+  default?: ModelSelection;
+  groups: readonly { id: string; models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string; name: string }[]; defaultEffort?: string } }[] }[];
+}
+export interface DshModelController { catalog(): Promise<DshModelCatalog>; }
 export interface DshSessionController {
   list(request: Record<string, never>, signal: AbortSignal): Promise<{ readonly items: readonly DshSessionSummary[] }>;
   follow(request: { address: { kind: 'session'; sessionId: string }; assistantStream: true; maxMessages: number }, signal: AbortSignal): AsyncIterable<unknown>;
@@ -62,7 +67,7 @@ export interface DshSessionController {
   resolveAgent?(sessionId: string): Promise<{ agent: unknown } | { error: unknown }>;
   rename?(request: { sessionId: string; title: string }): Promise<unknown>;
   updateQueue?(request: { sessionId: string; itemId: string; action: { kind: 'remove' | 'steer' } }): Promise<unknown>;
-  modelCatalog?(): Promise<{ default: ModelSelection; groups: readonly { id: string; models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string; name: string }[] } }[] }[] }>;
+  modelCatalog?(): Promise<DshModelCatalog>;
   selectModel?(request: ModelSelection & { sessionId: string }): Promise<unknown>;
   attachment?(request: { sessionId: string; attachmentId: string }): Promise<{ attachment: { attachmentId: string; mediaType: ImageMime; bytes: number; name?: string }; data: string }>;
   cancel(request: { sessionId: string }): unknown;
@@ -81,6 +86,8 @@ export interface DshAdapterOptions {
   /** Explicit operator-declared version, NOT automatically discovered or inferred from method names. */
   dshVersion: string;
   sessionController: DshSessionController;
+  /** Newer DSH exposes the model catalog through the modelController Cordis service. */
+  modelCatalog?: () => Promise<DshModelCatalog>;
   agentPresets?: DshAgentPresets;
   questionBridge?: QuestionBridge;
   answerContinued?: (sessionId: string, callId: string, answer: import('./phone.ts').QuestionAnswer) => Promise<boolean>;
@@ -996,11 +1003,15 @@ export class DshAdapter implements HostAdapter {
     } catch (error) { if (!active.aborted) throw error; }
     finally { unsubscribe?.(); wake = () => {}; queue = []; }
   }
-  async createSession(input: { workspaceId: string; presetId?: string; requestId: string }, signal: AbortSignal, expectedWorkspaceId: string): Promise<{ sessionId: string }> {
+  async createSession(input: { workspaceId: string; presetId?: string; requestId: string; model?: ModelSelection }, signal: AbortSignal, expectedWorkspaceId: string): Promise<{ sessionId: string }> {
     const active = this.signal(signal); active.throwIfAborted();
     if (!isUuid(input.requestId)) throw new HostError('invalid_request');
     if (!expectedWorkspaceId || input.workspaceId !== expectedWorkspaceId) throw new HostError('not_found');
     if (input.presetId !== undefined && !(await this.listPresets(active)).some((item) => item.id === input.presetId)) throw new HostError('invalid_request');
+    if (input.model) {
+      if (!this.options.sessionController.selectModel) throw new HostError('invalid_request');
+      await this.validateModelSelection(input.model, active);
+    }
     // Resolve the owner source AFTER asynchronous preset preparation, at admission.
     const view = await this.source.list();
     const workspace = view.find((item) => item.id === expectedWorkspaceId);
@@ -1014,7 +1025,21 @@ export class DshAdapter implements HostAdapter {
     // rc.2 attaches a new session to the sidebar ONLY on its workspaceId lane.
     // Explicit mobile IDs are not DSH IDs and must retain the legacy cwd lane.
     const target = this.source.kind === 'dsh-registry' ? { workspaceId: workspace.id } : { cwd: workspace.path };
-    return this.options.sessionController.create({ ...target, sessionId: `session-${input.requestId.toLowerCase()}`, ...(input.presetId !== undefined ? { agentPreset: input.presetId } : {}) });
+    const created = await this.options.sessionController.create({ ...target, sessionId: `session-${input.requestId.toLowerCase()}`, ...(input.presetId !== undefined ? { agentPreset: input.presetId } : {}) });
+    if (input.model) {
+      // Create and selectModel are separate DSH calls. Both are complete before the composite
+      // receipt is accepted; a failure here leaves a possibly-created blank session, so mark
+      // it indeterminate (503 -> uncertain) rather than claiming a clean rejection.
+      active.throwIfAborted();
+      try {
+        await this.options.sessionController.selectModel!({ sessionId: created.sessionId, ...input.model });
+        active.throwIfAborted();
+      } catch (error) {
+        if (active.aborted) throw error;
+        throw new HostError('unavailable');
+      }
+    }
+    return created;
   }
   private phoneSnapshot(transcript: Transcript): HostSnapshot {
     const snapshot = transcript.phoneSnapshot();
@@ -1044,22 +1069,37 @@ export class DshAdapter implements HostAdapter {
     snapshot.session.waitingForAnswer = (snapshot.pendingQuestions?.length ?? 0) > 0;
     return snapshot;
   }
+  private async readModelCatalog(active: AbortSignal): Promise<DshModelCatalog> {
+    const c = this.options.sessionController;
+    const read = this.options.modelCatalog ?? (c.modelCatalog ? () => c.modelCatalog!() : undefined);
+    if (!read) throw new HostError('unavailable');
+    const catalog = await read();
+    active.throwIfAborted();
+    return catalog;
+  }
+  private async validateModelSelection(selection: ModelSelection, active: AbortSignal): Promise<void> {
+    const catalog = await this.readModelCatalog(active);
+    const model = catalog.groups.find(group => group.id === selection.provider)?.models.find(item => item.id === selection.model);
+    if (!model) throw new HostError('invalid_request');
+    if (selection.reasoningEffort !== undefined && !model.reasoning?.efforts.some(effort => effort.id === selection.reasoningEffort)) throw new HostError('invalid_request');
+  }
   phoneCapabilities() {
     const c = this.options.sessionController;
-    return { steer: true, queue: !!c.updateQueue, rename: !!c.rename, models: !!c.modelCatalog && !!c.selectModel, questions: !!this.options.questionBridge && !!this.options.answerContinued, questionSkip: !!this.options.questionBridge && !!this.options.answerContinued, fileDownload: !!this.options.attachments?.readFileStream, attachments: !!this.options.fileUploads && !!this.options.attachments && !!c.attachment };
+    const canChooseModel = (!!this.options.modelCatalog || !!c.modelCatalog) && !!c.selectModel;
+    return { steer: true, queue: !!c.updateQueue, rename: !!c.rename, models: canChooseModel, createModelSelection: canChooseModel, questions: !!this.options.questionBridge && !!this.options.answerContinued, questionSkip: !!this.options.questionBridge && !!this.options.answerContinued, fileDownload: !!this.options.attachments?.readFileStream, attachments: !!this.options.fileUploads && !!this.options.attachments && !!c.attachment };
   }
   async models(signal: AbortSignal): Promise<ModelCatalog> {
-    const active = this.signal(signal), c = this.options.sessionController;
-    if (!c.modelCatalog) throw new HostError('unavailable');
-    const catalog = await c.modelCatalog(); active.throwIfAborted();
+    const active = this.signal(signal);
+    const catalog = await this.readModelCatalog(active);
     const items: ModelCatalog['items'] = [];
     for (const group of catalog.groups) for (const model of group.models) {
       if (items.length >= 1000) throw new HostError('payload_too_large');
       let supportsImages: boolean | null = null;
       if (this.options.modelInfo) { try { const info = await this.options.modelInfo(group.id, model.id, active); supportsImages = info.inputModalities ? info.inputModalities.includes('image') : null; } catch { active.throwIfAborted(); } }
-      items.push({ provider: group.id, id: model.id, name: model.name, supportsImages, ...(model.reasoning ? { reasoningEfforts: model.reasoning.efforts.map(e => ({ id: e.id, name: e.name })) } : {}) });
+      items.push({ provider: group.id, id: model.id, name: model.name, supportsImages,
+        ...(model.reasoning ? { reasoningEfforts: model.reasoning.efforts.map(e => ({ id: e.id, name: e.name })), ...(model.reasoning.defaultEffort !== undefined ? { defaultEffort: model.reasoning.defaultEffort } : {}) } : {}) });
     }
-    return { items, default: catalog.default };
+    return { items, ...(catalog.default !== undefined ? { default: catalog.default } : {}) };
   }
   async mutateSession(sessionId: string, mutation: SessionMutation, signal: AbortSignal, expectedWorkspaceId: string): Promise<void> {
     const active = this.signal(signal), c = this.options.sessionController;

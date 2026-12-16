@@ -58,6 +58,7 @@ data class MobileCapabilities(
     val promptOutcomes: Boolean = false,
     val questionSkip: Boolean = false, val fileDownload: Boolean = false,
     val steer: Boolean = false, val queue: Boolean = false, val rename: Boolean = false, val models: Boolean = false,
+    val createModelSelection: Boolean = false,
 )
 
 data class MobileState(

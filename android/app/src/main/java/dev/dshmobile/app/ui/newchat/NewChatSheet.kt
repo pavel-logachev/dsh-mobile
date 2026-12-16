@@ -33,8 +33,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dshmobile.app.R
 import dev.dshmobile.app.model.MobileState
+import dev.dshmobile.app.model.ModelCatalog
+import dev.dshmobile.app.model.ModelSelection
+import dev.dshmobile.app.model.validNewChatModelSelection
 import dev.dshmobile.app.ui.LazyItemKeys
 import dev.dshmobile.app.ui.MobileIcons
+import dev.dshmobile.app.ui.chat.ModelSheet
 import dev.dshmobile.app.ui.components.bleed
 import dev.dshmobile.app.ui.components.canCreate
 import dev.dshmobile.app.ui.components.edgeFade
@@ -50,19 +54,33 @@ import dev.dshmobile.app.voice.appendDictatedText
 import dev.dshmobile.app.voice.rememberVoiceDictation
 
 /**
- * One sheet for the whole start: project, optional preset, optional task text.
+ * One sheet for the whole start: project, optional preset, optional model/effort, optional task text.
  * With text the button reads "Send" (create, then send once); empty text keeps the old "Create chat".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NewChatSheet(state: MobileState, preferredProject: String?, onDismiss: () -> Unit, onCreate: (String, String?) -> Unit,
-    task: String = "", onTask: (String) -> Unit = {}) {
+internal fun NewChatSheet(state: MobileState, preferredProject: String?, onDismiss: () -> Unit, onCreate: (String, String?, ModelSelection?) -> Unit,
+    task: String = "", onTask: (String) -> Unit = {}, catalog: ModelCatalog? = null, modelsLoading: Boolean = false,
+    modelsFailed: Boolean = false, onLoadModels: () -> Unit = {}, onRetryModels: () -> Unit = onLoadModels) {
     val projects = remember(state.workspaces, state.sessions) { projectSummaries(state.workspaces, state.sessions) }
     val initial = preferredProject?.takeIf { id -> projects.any { it.workspace.id == id && it.workspace.canExecute } }
         ?: projects.firstOrNull { it.workspace.canExecute }?.workspace?.id
     var workspace by rememberSaveable { mutableStateOf(initial) }
     var preset by rememberSaveable { mutableStateOf<String?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
+    val canChooseModel = state.capabilities?.models == true && state.capabilities?.createModelSelection == true
+    var selectedProvider by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedEffort by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickingModel by remember { mutableStateOf(false) }
+    val modelSelection = if (selectedProvider != null && selectedModel != null) ModelSelection(selectedProvider!!, selectedModel!!, selectedEffort) else null
+    val selectedItem = modelSelection?.let { selection -> catalog?.items?.firstOrNull { it.provider == selection.provider && it.id == selection.model } }
+    val modelSelectionValid = validNewChatModelSelection(catalog, modelSelection)
+    val modelLabel = modelSelection?.let { selection ->
+        val effortName = selection.reasoningEffort?.let { id -> selectedItem?.reasoningEfforts?.firstOrNull { it.id == id }?.name ?: id }
+        listOfNotNull(selectedItem?.name ?: selection.model, effortName).joinToString(" · ")
+    } ?: stringResource(R.string.mobile_host_default)
+    LaunchedEffect(canChooseModel, catalog) { if (canChooseModel && catalog == null) onLoadModels() }
     val filtered = remember(projects, search) { projects.filter { it.workspace.name.contains(search.trim(), ignoreCase = true) } }
     val accents = LocalMobileColors.current
     val colors = MaterialTheme.colorScheme
@@ -122,6 +140,19 @@ internal fun NewChatSheet(state: MobileState, preferredProject: String?, onDismi
                     }
                 }
             }
+            if (canChooseModel) {
+                Text(stringResource(R.string.mobile_chat_model), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = muted)
+                OutlinedButton(onClick = { pickingModel = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("new_chat_model_picker"), shape = CircleShape) {
+                    Icon(MobileIcons.Model, null, Modifier.size(IconSize.Row))
+                    Spacer(Modifier.width(10.dp))
+                    Text(modelLabel, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                    Icon(MobileIcons.ChevronDown, null, Modifier.size(IconSize.Meta))
+                }
+                if (modelsFailed) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.mobile_model_load_failed), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.error)
+                    TextButton(onClick = onRetryModels) { Text(stringResource(R.string.mobile_retry_generic)) }
+                }
+            }
             val hint = stringResource(R.string.mobile_task_hint)
             val voice = rememberVoiceDictation("new_chat") { dictated ->
                 onTask(appendDictatedText(task, dictated))
@@ -145,14 +176,24 @@ internal fun NewChatSheet(state: MobileState, preferredProject: String?, onDismi
             }
             if (tooLong) Text(stringResource(R.string.mobile_error_invalid_text), style = MaterialTheme.typography.bodySmall, color = colors.error)
             val withTask = task.isNotBlank()
-            Button(onClick = { workspace?.let { onCreate(it, preset) } }, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 52.dp).testTag("create_chat"),
-                enabled = canCreate(state) && !tooLong && state.workspaces.any { it.id == workspace && it.canExecute } && (preset == null || state.presets.any { it.id == preset }),
+            Button(onClick = {
+                    val selection = modelSelection.takeIf { canChooseModel && modelSelectionValid }
+                    workspace?.let { onCreate(it, preset, selection) }
+                }, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 52.dp).testTag("create_chat"),
+                enabled = canCreate(state) && !tooLong && state.workspaces.any { it.id == workspace && it.canExecute } && (preset == null || state.presets.any { it.id == preset }) && (!canChooseModel || modelSelectionValid),
                 shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = accents.action, contentColor = accents.onAction,
                     disabledContainerColor = colors.surfaceContainerHighest, disabledContentColor = muted)) {
                 Text(stringResource(if (withTask) R.string.mobile_send_task else R.string.mobile_create), style = MaterialTheme.typography.labelLarge)
             }
         }
     }
+    if (pickingModel && canChooseModel) ModelSheet(catalog, modelSelection, modelsLoading, modelsFailed, false, false,
+        onRetry = onRetryModels, onDismiss = { pickingModel = false }, onSelect = { selection ->
+            selectedProvider = selection.provider
+            selectedModel = selection.model
+            selectedEffort = selection.reasoningEffort
+            pickingModel = false
+        })
 }
 
 @Composable
