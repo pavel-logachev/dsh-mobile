@@ -1,9 +1,65 @@
 import { HostError } from './errors.ts';
 
 export const HOST_VERSION = '1.0.0';
-export interface PhoneCapabilities { steer: boolean; queue: boolean; rename: boolean; models: boolean; createModelSelection?: boolean; teamMode?: boolean; deliverables?: boolean; questions: boolean; questionSkip?: boolean; fileDownload?: boolean; attachments: boolean }
+export interface PhoneCapabilities { steer: boolean; queue: boolean; rename: boolean; models: boolean; createModelSelection?: boolean; teamMode?: boolean; deliverables?: boolean; statistics?: boolean; questions: boolean; questionSkip?: boolean; fileDownload?: boolean; attachments: boolean }
 export interface PresentedDeliverable { id: string; name: string; description?: string }
 export interface DeliverableContent extends PresentedDeliverable { text: string; lines: number; eof: boolean; bytes?: number }
+export interface SessionStatsProjection {
+  turns: number; steps: number; llmMs: number; toolMs: number; ttftMs: number; ttftSteps: number; decodeMs: number; decodeTokens: number;
+}
+export interface TokenUsageProjection { uncachedInputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }
+export interface ContextPressureProjection { pressureTokens?: number; projectedTokens?: number; contextWindow?: number }
+export interface CostRates { peak: number; offPeak: number }
+export interface SessionCostProjection {
+  usd: number; peakUsd: number; offPeakUsd: number; unpricedTokens: number;
+  uncachedInputUsd?: number; cacheReadUsd?: number; cacheWriteUsd?: number; outputUsd?: number;
+  model?: string | null; rates?: { cacheHit: CostRates; cacheMiss: CostRates; output: CostRates } | null;
+}
+/** Bounded, path-free numeric projections from DSH; optional sessionCost comes from the optional local pricing plugin. */
+export interface SessionStatistics {
+  sessionStats?: SessionStatsProjection; tokenUsage?: TokenUsageProjection;
+  contextPressure?: ContextPressureProjection; sessionCost?: SessionCostProjection;
+}
+function finiteNonNegative(value: unknown): value is number { return typeof value === 'number' && Number.isFinite(value) && value >= 0; }
+function nonNegativeInteger(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0; }
+/** Project only numeric statistics from a trusted DSH projection carrier; never copy arbitrary keys or NaN. */
+export function projectStatistics(value: unknown): SessionStatistics | undefined {
+  const root = record(value); if (!root) return undefined;
+  const out: SessionStatistics = {};
+  const stats = record(root.sessionStats);
+  if (stats && nonNegativeInteger(stats.turns) && nonNegativeInteger(stats.steps) && finiteNonNegative(stats.llmMs) && finiteNonNegative(stats.toolMs) &&
+      finiteNonNegative(stats.ttftMs) && nonNegativeInteger(stats.ttftSteps) && finiteNonNegative(stats.decodeMs) && nonNegativeInteger(stats.decodeTokens)) {
+    out.sessionStats = { turns: stats.turns, steps: stats.steps, llmMs: stats.llmMs, toolMs: stats.toolMs, ttftMs: stats.ttftMs, ttftSteps: stats.ttftSteps, decodeMs: stats.decodeMs, decodeTokens: stats.decodeTokens };
+  }
+  const usage = record(root.tokenUsage);
+  if (usage && [usage.uncachedInputTokens, usage.cacheReadTokens, usage.cacheWriteTokens, usage.outputTokens].every(nonNegativeInteger)) {
+    out.tokenUsage = { uncachedInputTokens: usage.uncachedInputTokens as number, cacheReadTokens: usage.cacheReadTokens as number, cacheWriteTokens: usage.cacheWriteTokens as number, outputTokens: usage.outputTokens as number };
+  }
+  const pressure = record(root.contextPressure);
+  if (pressure) {
+    const item: ContextPressureProjection = {};
+    for (const key of ['pressureTokens', 'projectedTokens', 'contextWindow'] as const) if (nonNegativeInteger(pressure[key])) item[key] = pressure[key] as number;
+    if (Object.keys(item).length) out.contextPressure = item;
+  }
+  const cost = record(root.sessionCost);
+  if (cost && finiteNonNegative(cost.usd) && finiteNonNegative(cost.peakUsd) && finiteNonNegative(cost.offPeakUsd) && nonNegativeInteger(cost.unpricedTokens)) {
+    const projected: SessionCostProjection = { usd: cost.usd, peakUsd: cost.peakUsd, offPeakUsd: cost.offPeakUsd, unpricedTokens: cost.unpricedTokens };
+    for (const key of ['uncachedInputUsd', 'cacheReadUsd', 'cacheWriteUsd', 'outputUsd'] as const) if (finiteNonNegative(cost[key])) projected[key] = cost[key] as number;
+    if (cost.model === null) projected.model = null;
+    else if (typeof cost.model === 'string' && cost.model.length > 0 && cost.model.length <= 256 && !/[\x00-\x1f\x7f]/.test(cost.model)) projected.model = cost.model;
+    if (cost.rates === null) projected.rates = null;
+    else {
+      const rates = record(cost.rates); const groups = ['cacheHit', 'cacheMiss', 'output'] as const;
+      if (rates && groups.every(key => { const group = record(rates[key]); return group !== undefined && finiteNonNegative(group.peak) && finiteNonNegative(group.offPeak); })) {
+        projected.rates = { cacheHit: { peak: record(rates.cacheHit)!.peak as number, offPeak: record(rates.cacheHit)!.offPeak as number },
+          cacheMiss: { peak: record(rates.cacheMiss)!.peak as number, offPeak: record(rates.cacheMiss)!.offPeak as number },
+          output: { peak: record(rates.output)!.peak as number, offPeak: record(rates.output)!.offPeak as number } };
+      }
+    }
+    out.sessionCost = projected;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 export type Delivery = 'queue' | 'steer';
 export interface AttachmentRef { id: string; name: string; size: number; mime: string; kind: 'image' | 'file' }
 export interface QuestionItem { id: string; header?: string; question: string; detail?: string; options: { label: string; displayLabel?: string; description?: string; recommended?: boolean }[]; multiSelect: boolean; allowFreeText: boolean }

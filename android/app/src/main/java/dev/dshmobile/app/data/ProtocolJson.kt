@@ -1,9 +1,11 @@
 package dev.dshmobile.app.data
 
 import dev.dshmobile.app.model.AttachmentRef
+import dev.dshmobile.app.model.CostRate
 import dev.dshmobile.app.model.DeliverableContent
 import dev.dshmobile.app.model.PhoneRules
 import dev.dshmobile.app.model.PresentedDeliverable
+import dev.dshmobile.app.model.SessionStatistics
 import dev.dshmobile.app.model.MobileCapabilities
 import dev.dshmobile.app.model.Preset
 import dev.dshmobile.app.model.SessionSnapshot
@@ -69,6 +71,28 @@ internal fun DeliverableContent.checked(expectedId: String): DeliverableContent 
         text.toByteArray(Charsets.UTF_8).size > 1_100_000 || text.contains('\u0000') || (bytes != null && bytes < 0)) throw MobileFailure("invalid_response")
     return this
 }
+private fun Double?.validStat(): Boolean = this != null && isFinite() && this >= 0.0
+private fun Long?.validStat(): Boolean = this != null && this >= 0L
+private fun validRate(rate: CostRate) = rate.peak.validStat() && rate.offPeak.validStat()
+internal fun SessionStatistics.checked(): SessionStatistics? {
+    val stats = sessionStats?.takeIf { item ->
+        item.turns >= 0 && item.steps >= 0 && item.ttftSteps >= 0 && item.llmMs.validStat() && item.toolMs.validStat() &&
+            item.ttftMs.validStat() && item.decodeMs.validStat() && item.decodeTokens.validStat()
+    }
+    val usage = tokenUsage?.takeIf { item ->
+        item.uncachedInputTokens.validStat() && item.cacheReadTokens.validStat() && item.cacheWriteTokens.validStat() && item.outputTokens.validStat()
+    }
+    val pressure = contextPressure?.takeIf { item ->
+        listOfNotNull(item.pressureTokens, item.projectedTokens, item.contextWindow).let { values -> values.isNotEmpty() && values.all { it.validStat() } }
+    }
+    val cost = sessionCost?.takeIf { item ->
+        item.usd.validStat() && item.peakUsd.validStat() && item.offPeakUsd.validStat() && item.unpricedTokens.validStat() &&
+            listOfNotNull(item.uncachedInputUsd, item.cacheReadUsd, item.cacheWriteUsd, item.outputUsd).all { it.validStat() } &&
+            (item.model == null || (item.model.length in 1..256 && item.model.none { it.isISOControl() })) &&
+            (item.rates == null || (validRate(item.rates.cacheHit) && validRate(item.rates.cacheMiss) && validRate(item.rates.output)))
+    }
+    return if (stats == null && usage == null && pressure == null && cost == null) null else SessionStatistics(stats, usage, pressure, cost)
+}
 internal fun validRequestId(id: String): Boolean = runCatching { UUID.fromString(id).toString() == id.lowercase() }.getOrDefault(false)
 internal fun SessionSummary.checked(): SessionSummary {
     if (!validId(id) || !validId(workspaceId) || updatedAt < 0 || title.length > 4096) throw MobileFailure("invalid_response")
@@ -108,6 +132,7 @@ internal fun SessionSnapshot.checked(expectedId: String): SessionSnapshot {
         messages = messages.map { message -> (if (message.role in setOf("user", "assistant", "system")) message else message.copy(role = "system", text = "")).copy(attachments = safeAttachments(message.attachments)) },
         pendingQueue = pendingQueue.map { it.copy(attachments = safeAttachments(it.attachments)) },
         deliverables = deliverables.filter(::validDeliverable).distinctBy { it.id }.take(60),
+        statistics = statistics?.checked(),
         activity = if (unknown) "unknown" else activity,
         notice = if (unknown) "unsupported" else notice,
         activityDetail = activityDetail?.takeIf { !unknown && activity in setOf("running", "waiting") }?.copy(

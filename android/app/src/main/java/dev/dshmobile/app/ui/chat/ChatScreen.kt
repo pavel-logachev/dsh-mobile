@@ -56,7 +56,9 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
     var cancel by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf(false) }
+    var statsOpen by remember(requestedSession) { mutableStateOf(false) }
     var imagesNeeded by remember { mutableStateOf(false) }
+    val peakNow = rememberIsPeakNow()
     var viewer by remember(requestedSession) { mutableStateOf<Pair<List<AttachmentRef>, Int>?>(null) }
     var openDeliverable by remember(requestedSession) { mutableStateOf<PresentedDeliverable?>(null) }
     val imageCache = remember(model, requestedSession) { ImageMemoryCache { id -> model.loadImage(requireNotNull(requestedSession ?: state.snapshot?.session?.id), id) } }
@@ -83,6 +85,7 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
     LaunchedEffect(snapshot?.session?.id, currentModel) { if (currentModel != null && state.capabilities?.models == true && model.modelCatalog == null) model.loadModels() }
     val modelName = currentModel?.let { selected -> model.modelCatalog?.items?.find { it.provider == selected.provider && it.id == selected.model }?.name ?: selected.model }
     val header = snapshot?.session ?: state.sessions.firstOrNull { it.id == requestedSession }
+    val statsSummary = statsMenuSummary(snapshot?.statistics)
     val motion = motionEnabled
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
     // Reserve conversation space before measuring the non-weighted Scaffold bottom bar. In a
@@ -116,6 +119,7 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                     }
                     Text(header?.let { workspaceName(state, it.workspaceId) } ?: state.hostName, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (state.capabilities?.statistics == true && header != null) PeakDot(peakNow, Modifier.testTag("chat_peak_dot"))
                 }
             }
         }, actions = {
@@ -132,6 +136,19 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                         Text(modelName ?: stringResource(R.string.mobile_model_unknown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } }, leadingIcon = { Icon(MobileIcons.Model, null) }, enabled = PhoneRules.canMutate(state) && !model.interactionBlocked,
                         modifier = Modifier.testTag("chat_model"), onClick = { more = false; openModels() })
+                    if (state.capabilities?.statistics == true && snapshot != null) DropdownMenuItem(text = {
+                        Column(Modifier.widthIn(max = 220.dp)) {
+                            Text(stringResource(R.string.mobile_stats_title))
+                            statsSummary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    }, leadingIcon = { Icon(MobileIcons.Stats, null) }, trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            PeakDot(peakNow)
+                            Text(stringResource(if (peakNow) R.string.mobile_stats_peak else R.string.mobile_stats_offpeak),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }, modifier = Modifier.testTag("chat_stats"), onClick = { more = false; statsOpen = true })
                     DropdownMenuItem(text = { Text(stringResource(R.string.mobile_search_history)) }, leadingIcon = { Icon(MobileIcons.Search, null, Modifier.size(IconSize.Row)) },
                         enabled = snapshot != null, modifier = Modifier.testTag("search_history"),
                         onClick = { more = false; searching = !searching; if (!searching) query = "" })
@@ -225,6 +242,7 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
         ChatViewerOverlay(refs, index, imageCache, timestamp) { viewer = null }
     }
     openDeliverable?.let { file -> snapshot?.session?.id?.let { sid -> DeliverableOverlay(sid, file, model) { openDeliverable = null } } }
+    if (statsOpen) ChatStatsOverlay(snapshot?.statistics, peakNow) { statsOpen = false }
     if (rename && header != null) RenameDialog(header.title, model.phoneAction == "rename", model.phoneError != null && model.phoneErrorAction == "rename", { rename = false }) { title -> model.rename(title) { rename = false } }
     if (models) ModelSheet(model.modelCatalog, currentModel, model.modelsLoading, model.modelsFailed, model.phoneAction == "model", imagesNeeded,
         model::loadModels, { models = false }, teamMode = snapshot?.teamMode, teamBusy = model.phoneAction == "teamMode",

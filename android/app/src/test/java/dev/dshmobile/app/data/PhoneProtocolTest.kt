@@ -24,7 +24,25 @@ class PhoneProtocolTest {
         assertFalse(caps.capabilities.steer); assertFalse(caps.capabilities.queue)
         assertFalse(caps.capabilities.rename); assertFalse(caps.capabilities.models)
         assertFalse(caps.capabilities.teamMode); assertFalse(caps.capabilities.deliverables)
+        assertFalse(caps.capabilities.statistics)
         assertNull(caps.hostVersion)
+    }
+    @Test fun `statistics snapshot keeps validated projections and drops invalid numeric groups`() {
+        val json = """{"session":{"id":"chat","title":"Synthetic","workspaceId":"w","updatedAt":1,"running":false,"canExecute":true},"messages":[],"cursor":1,"hasMore":false,"activity":"idle","statistics":{"sessionStats":{"turns":3,"steps":301,"llmMs":1433000,"toolMs":3259000,"ttftMs":1800,"ttftSteps":1,"decodeMs":100000,"decodeTokens":29800},"tokenUsage":{"uncachedInputTokens":1330764,"cacheReadTokens":160899840,"cacheWriteTokens":0,"outputTokens":269587},"contextPressure":{"pressureTokens":95000,"projectedTokens":115000,"contextWindow":166000},"sessionCost":{"usd":0.844,"peakUsd":0,"offPeakUsd":0.844,"unpricedTokens":0,"uncachedInputUsd":0.2,"cacheReadUsd":0.483,"cacheWriteUsd":0,"outputUsd":0.162,"model":"deepseek-flash","rates":{"cacheHit":{"peak":0.006,"offPeak":0.003},"cacheMiss":{"peak":0.3,"offPeak":0.15},"output":{"peak":1.2,"offPeak":0.6}}}}}"""
+        val snapshot = decodeWire<SessionSnapshot>(json).checked("chat")
+        val stats = snapshot.statistics
+        assertNotNull(stats)
+        assertEquals(301, stats!!.sessionStats?.steps)
+        assertEquals(29800L, stats.sessionStats?.decodeTokens)
+        assertEquals(162500191L, stats.tokenUsage?.totalTokens)
+        assertEquals(115000L, stats.contextPressure?.projectedTokens)
+        assertEquals(166000L, stats.contextPressure?.contextWindow)
+        assertEquals("deepseek-flash", stats.sessionCost?.model)
+        assertEquals(0.003, stats.sessionCost?.rates?.cacheHit?.offPeak)
+        assertEquals(269587L, stats.tokenUsage?.outputTokens)
+        val invalid = stats.copy(sessionCost = stats.sessionCost?.copy(usd = -1.0)).checked()
+        assertNull(invalid?.sessionCost)
+        assertEquals("99", dev.dshmobile.app.ui.chat.cacheHitPercent(stats.tokenUsage!!))
     }
     @Test fun `team mode and delivered files are additive, validated snapshot fields`() {
         val snapshot = decodeWire<SessionSnapshot>("""{"session":{"id":"chat","title":"Synthetic","workspaceId":"w","updatedAt":1,"running":false,"canExecute":true},"messages":[],"cursor":1,"hasMore":false,"activity":"idle","teamMode":true,"deliverables":[{"id":"1:0","name":"README.md","description":"Synthetic"},{"id":"bad","name":"Ignored"},{"id":"2:1","name":""}]}""").checked("chat")

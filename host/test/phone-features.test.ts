@@ -100,6 +100,26 @@ test('presented deliverables appear in snapshots and are downloadable only by vi
   assert.equal((await request('/sessions/chat/deliverables/1:0', read)).status, 503);
 });
 
+test('statistics projections are surfaced as bounded numeric groups and reject arbitrary fields', async t => {
+  const { snapshot, pair, request } = await setup(t);
+  snapshot.statistics = {
+    sessionStats: { turns: 3, steps: 301, llmMs: 1433000, toolMs: 3259000, ttftMs: 1800, ttftSteps: 1, decodeMs: 100000, decodeTokens: 29800, secret: 'hidden' },
+    tokenUsage: { uncachedInputTokens: 1330764, cacheReadTokens: 160899840, cacheWriteTokens: 0, outputTokens: 269587 },
+    contextPressure: { pressureTokens: 95000, projectedTokens: 115000, contextWindow: 166000 },
+    sessionCost: { usd: 0.844, peakUsd: 0, offPeakUsd: 0.844, unpricedTokens: 0, uncachedInputUsd: 0.2, cacheReadUsd: 0.483, cacheWriteUsd: 0, outputUsd: 0.162, model: 'deepseek-flash',
+      rates: { cacheHit: { peak: 0.006, offPeak: 0.003 }, cacheMiss: { peak: 0.3, offPeak: 0.15 }, output: { peak: 1.2, offPeak: 0.6 } } },
+    secret: { value: 'hidden' },
+  } as any;
+  const response = await request('/sessions/chat', pair(false).deviceToken); assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.statistics.sessionStats.steps, 301);
+  assert.equal(result.statistics.tokenUsage.outputTokens, 269587);
+  assert.equal(result.statistics.contextPressure.contextWindow, 166000);
+  assert.equal(result.statistics.sessionCost.rates.output.offPeak, 0.6);
+  assert.equal(JSON.stringify(result.statistics).includes('hidden'), false);
+  assert.equal('secret' in result.statistics, false);
+});
+
 test('question commands authorize, validate against pending schema, replay and expire', async t => {
   const { adapter, snapshot, pair, request, calls } = await setup(t);
   adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, questions: true, attachments: false });

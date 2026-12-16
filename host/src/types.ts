@@ -1,4 +1,4 @@
-import type { SessionModel, ResolvedQuestion, AttachmentRef, PendingQuestion, QueueItem, PhoneCapabilities, ModelCatalog, ModelSelection, SessionMutation, PromptOptions, UploadedAttachment, PresentedDeliverable, DeliverableContent } from './phone.ts';
+import type { SessionModel, ResolvedQuestion, AttachmentRef, PendingQuestion, QueueItem, PhoneCapabilities, ModelCatalog, ModelSelection, SessionMutation, PromptOptions, UploadedAttachment, PresentedDeliverable, DeliverableContent, SessionStatistics } from './phone.ts';
 export interface WorkspaceConfig { id: string; name: string; path: string }
 export interface Preset { id: string; name: string }
 export interface HostSession {
@@ -27,6 +27,8 @@ export interface HostSnapshot {
   teamMode?: boolean;
   /** Files explicitly delivered by the present tool; paths stay on the host. */
   deliverables?: PresentedDeliverable[];
+  /** Numeric DSH projections (scoped stats/token/cost); absent when the composition serves none. */
+  statistics?: SessionStatistics;
 }
 export interface FileUploadReservation { release(): void }
 export interface HostAdapter {

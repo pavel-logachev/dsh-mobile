@@ -2,8 +2,8 @@ import { PhoneProjection, sessionModel, mutationAnswer } from './phone-projectio
 import { derivePromptOutcomes, provenTerminal, restorePromptCheckpoint } from './prompt-outcomes.ts';
 import type { PromptJournal, PromptLookup, OutcomeCheckpoint } from './prompt-outcomes.ts';
 import { createHash } from 'node:crypto';
-import { attachmentRefs, questionsOf, queueOf, record, validateAnswer, safeFileMime, UPLOAD_LIMIT, IMAGE_MIMES } from './phone.ts';
-import type { PendingQuestion, SessionMutation, ModelCatalog, ModelSelection, PromptOptions, UploadedAttachment, AttachmentRef, ImageMime, PresentedDeliverable, DeliverableContent } from './phone.ts';
+import { attachmentRefs, questionsOf, queueOf, record, validateAnswer, safeFileMime, UPLOAD_LIMIT, IMAGE_MIMES, projectStatistics } from './phone.ts';
+import type { PendingQuestion, SessionMutation, ModelCatalog, ModelSelection, PromptOptions, UploadedAttachment, AttachmentRef, ImageMime, PresentedDeliverable, DeliverableContent, SessionStatistics } from './phone.ts';
 import type { QuestionBridge } from './question-bridge.ts';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
@@ -289,6 +289,7 @@ class Transcript {
   private phoneQuestions: PendingQuestion[] = [];
   private presented: ReceivedPresented[] = [];
   private teamMode: boolean | null = null;
+  private statistics: SessionStatistics | undefined;
   phoneSnapshot(): HostSnapshot {
     const snapshot = this.snapshot();
     if (this.unsupported || this.gap || this.historyCut) return snapshot;
@@ -308,6 +309,7 @@ class Transcript {
     const team = object(values?.agentTeam);
     this.teamMode = typeof team?.enabled === 'boolean' ? team.enabled : null;
     this.presented = [];
+    this.statistics = projectStatistics(values);
     this.phoneInbox = retentionCut ? {} : structuredClone(object(values?.inbox) ?? {});
     this.phoneQuestions = retentionCut ? [] : questionsOf(object(values?.userQuestions)?.active);
     if (typeof values?.title === 'string') this.session.title = retentionCut ? boundedTitle(values.title) : values.title;
@@ -557,6 +559,7 @@ class Transcript {
       ...(this.failure ? { failure: { ...this.failure } } : {}),
       ...(!ambiguous && this.teamMode !== null ? { teamMode: this.teamMode } : {}),
       ...(!ambiguous && this.presented.length ? { deliverables: this.presented.map(({ id, name, description }) => ({ id, name, ...(description !== undefined ? { description } : {}) })) } : {}),
+      ...(this.statistics ? { statistics: structuredClone(this.statistics) } : {}),
     };
   }
 }
@@ -1159,7 +1162,7 @@ export class DshAdapter implements HostAdapter {
     const c = this.options.sessionController;
     const canChooseModel = (!!this.options.modelCatalog || !!c.modelCatalog) && !!c.selectModel;
     return { steer: true, queue: !!c.updateQueue, rename: !!c.rename, models: canChooseModel, createModelSelection: canChooseModel,
-      teamMode: !!this.options.agentTeams && !!c.resolveAgent, deliverables: !!this.options.workspaceFiles,
+      teamMode: !!this.options.agentTeams && !!c.resolveAgent, deliverables: !!this.options.workspaceFiles, statistics: true,
       questions: !!this.options.questionBridge && !!this.options.answerContinued, questionSkip: !!this.options.questionBridge && !!this.options.answerContinued, fileDownload: !!this.options.attachments?.readFileStream, attachments: !!this.options.fileUploads && !!this.options.attachments && !!c.attachment };
   }
   async models(signal: AbortSignal): Promise<ModelCatalog> {

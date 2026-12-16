@@ -550,6 +550,33 @@ test('Agent Teams and present files are readable without exposing host paths, an
   assert.deepEqual(teamCalls, [true]);
 });
 
+test('DSH statistics projections reach snapshots as bounded numeric groups only', async t => {
+  const sessionStats = { turns: 3, steps: 301, llmMs: 1433000, toolMs: 3259000, ttftMs: 1800, ttftSteps: 1, decodeMs: 100000, decodeTokens: 29800, secret: 'hidden' };
+  const tokenUsage = { uncachedInputTokens: 1330764, cacheReadTokens: 160899840, cacheWriteTokens: 0, outputTokens: 269587 };
+  const contextPressure = { pressureTokens: 95000, projectedTokens: 115000, contextWindow: 166000 };
+  const sessionCost = { usd: 0.844, peakUsd: 0, offPeakUsd: 0.844, unpricedTokens: 0, uncachedInputUsd: 0.2, cacheReadUsd: 0.483, cacheWriteUsd: 0, outputUsd: 0.162, model: 'deepseek-flash',
+    rates: { cacheHit: { peak: 0.006, offPeak: 0.003 }, cacheMiss: { peak: 0.3, offPeak: 0.15 }, output: { peak: 1.2, offPeak: 0.6 } } };
+  const { adapter, row, signal } = await setup(t, { transformFrame(frame) {
+    frame.projections ??= {}; frame.projections.values ??= {};
+    Object.assign(frame.projections.values, { sessionStats, tokenUsage, contextPressure, sessionCost, secret: { value: 'hidden' } });
+  } });
+  assert.equal(adapter.phoneCapabilities().statistics, true);
+  const statistics = (await adapter.snapshot(row.sessionId, signal)).statistics!;
+  assert.deepEqual(statistics.sessionStats, { turns: 3, steps: 301, llmMs: 1433000, toolMs: 3259000, ttftMs: 1800, ttftSteps: 1, decodeMs: 100000, decodeTokens: 29800 });
+  assert.deepEqual(statistics.tokenUsage, tokenUsage);
+  assert.deepEqual(statistics.contextPressure, contextPressure);
+  assert.equal(statistics.sessionCost?.usd, 0.844); assert.equal(statistics.sessionCost?.rates?.cacheHit?.offPeak, 0.003);
+  assert.equal(JSON.stringify(statistics).includes('hidden'), false, 'unknown projection and nested keys are not copied');
+
+  const invalid = await setup(t, { transformFrame(frame) {
+    frame.projections ??= {}; frame.projections.values ??= {};
+    Object.assign(frame.projections.values, { tokenUsage, sessionCost: { ...sessionCost, usd: -1 } });
+  } });
+  const partial = (await invalid.adapter.snapshot(row.sessionId, invalid.signal)).statistics!;
+  assert.deepEqual(partial.tokenUsage, tokenUsage);
+  assert.equal(partial.sessionCost, undefined, 'an invalid cost group is dropped instead of surfacing negative USD');
+});
+
 test('H04 deferred retirement is abortable and coalesces held diagnostic IO', async t => {
   const gate = Promise.withResolvers<void>(); let resolves = 0;
   const { adapter, row, signal } = await setup(t, { resolveAgent: async () => { resolves++; await gate.promise; return { agent: {} }; }, fileUploads: { resolve() { return {}; }, async uploadStream(r) { for await (const _chunk of r.data) {} return { receiptId: 'r', file: { attachmentId: 'f', name: 'synthetic.txt', bytes: 3 } }; } } });
