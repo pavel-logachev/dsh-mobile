@@ -15,4 +15,8 @@ class QuestionRetentionTest {
     @Test fun `optional entries are trimmed oldest first`() {
         assertEquals(setOf("c", "d"), retainedQuestionIds(setOf("d"), setOf("c"), listOf("a", "b", "c", "d"), limit = 2))
     }
+
+    @Test fun `resolved history is retained only for questions observed pending here`() {
+        assertEquals(setOf("a", "b"), retainedQuestionIds(emptySet(), emptySet(), listOf("a", "b", "c"), resolvedIds = setOf("a", "b", "d")))
+    }
 }

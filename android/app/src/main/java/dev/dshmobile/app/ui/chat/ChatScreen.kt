@@ -63,14 +63,15 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
     var openDeliverable by remember(requestedSession) { mutableStateOf<PresentedDeliverable?>(null) }
     val imageCache = remember(model, requestedSession) { ImageMemoryCache { id -> model.loadImage(requireNotNull(requestedSession ?: state.snapshot?.session?.id), id) } }
     val questionHistory = remember(requestedSession) { mutableStateMapOf<String, PendingQuestion>() }
-    LaunchedEffect(state.snapshot?.pendingQuestions, state.answerDrafts, requestedSession) {
+    LaunchedEffect(state.snapshot?.pendingQuestions, state.snapshot?.resolvedQuestions, state.answerDrafts, requestedSession) {
         val active = state.snapshot?.pendingQuestions.orEmpty()
         active.forEach { questionHistory[it.callId] = it }
         val sessionId = state.snapshot?.session?.id
         val prefix = sessionId?.let { "${it.length}:$it" }
         val draftIds = if (prefix == null) emptySet() else state.answerDrafts.keys
             .filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet()
-        val retained = retainedQuestionIds(active.map { it.callId }.toSet(), draftIds, questionHistory.keys.toList())
+        val resolvedIds = state.snapshot?.resolvedQuestions.orEmpty().mapTo(HashSet()) { it.callId }
+        val retained = retainedQuestionIds(active.map { it.callId }.toSet(), draftIds, questionHistory.keys.toList(), resolvedIds = resolvedIds)
         questionHistory.keys.retainAll(retained)
     }
     val openModels = { imagesNeeded = false; models = true; model.loadModels() }
@@ -198,7 +199,7 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                 else if (it.notice != null) Notice(stringResource(R.string.mobile_partial_information))
                 if (it.activity !in listOf("idle", "running", "waiting")) Notice(stringResource(R.string.mobile_unknown_activity))
                 key(it.session.id) { ChatTimeline(it, state.pending, onCopy, Modifier.weight(1f), searchQuery = query, selectedMatch = selectedMatch, questionTarget = model.notificationQuestion,
-                    questions = if (state.capabilities?.questions == true && (questionHistory.isNotEmpty() || it.resolvedQuestions.orEmpty().isNotEmpty())) ({
+                    questions = if (state.capabilities?.questions == true && questionHistory.isNotEmpty()) ({
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { questionHistory.values.forEach { question ->
                             val resolved = it.resolvedQuestions.orEmpty().find { r -> r.callId == question.callId }
                             QuestionBlock(question, state.answerDrafts[questionDraftKey(it.session.id, question.callId)], !executable(state), state.connection == ConnectionState.ONLINE && !state.snapshotStale,
@@ -208,11 +209,7 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                                 skipped = resolved?.outcome == "skipped", skipSupported = state.capabilities?.questionSkip == true,
                                 onSkip = { model.skipQuestion(question.callId) }, focusTarget = model.notificationQuestion == question.callId, onChange = { answer -> model.saveAnswer(it.session.id, question.callId, answer) }, onSubmit = { answer -> model.answer(question.callId, answer) })
                         }
-                        it.resolvedQuestions.orEmpty().filter { r -> r.callId !in questionHistory }.forEach { resolved ->
-                            Text(if (resolved.outcome == "skipped") stringResource(R.string.mobile_question_skipped) else stringResource(R.string.mobile_question_answer, resolved.answers.flatMap { a -> a.selected + listOfNotNull(a.custom) }.joinToString(", ")),
-                                Modifier.testTag("question_record_${resolved.callId}"), style = MaterialTheme.typography.bodyMedium)
-                        } }
-                    }) else null,
+                        } }) else null,
                     deliverables = if (state.capabilities?.deliverables == true && it.deliverables.isNotEmpty()) ({
                         PresentedFileList(it.deliverables) { file -> openDeliverable = file }
                     }) else null,
