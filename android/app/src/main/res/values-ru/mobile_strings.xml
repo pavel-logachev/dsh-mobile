@@ -174,7 +174,7 @@
         <item quantity="other">%1$d чата</item>
     </plurals>
     <string name="mobile_projects">Проект</string>
-    <string name="mobile_presets">Пресет</string>
+    <string name="mobile_presets">Режим агента</string>
     <string name="mobile_refresh">Обновить</string>
     <string name="mobile_copy_message">Скопировать сообщение</string>
     <string name="mobile_copy_code">Скопировать код</string>

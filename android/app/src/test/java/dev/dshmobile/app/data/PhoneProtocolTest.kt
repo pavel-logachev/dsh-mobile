@@ -23,7 +23,39 @@ class PhoneProtocolTest {
         val caps = decodeWire<CapabilitiesResponse>("""{"protocolVersion":1,"hostName":"Synthetic","upstreamVersion":"old","capabilities":{"sessions":true,"textPrompt":true,"cancel":true,"liveSnapshots":true,"attachments":false,"questions":false,"approvals":false,"push":false}}""")
         assertFalse(caps.capabilities.steer); assertFalse(caps.capabilities.queue)
         assertFalse(caps.capabilities.rename); assertFalse(caps.capabilities.models)
+        assertFalse(caps.capabilities.teamMode); assertFalse(caps.capabilities.deliverables)
+        assertFalse(caps.capabilities.statistics)
         assertNull(caps.hostVersion)
+    }
+    @Test fun `statistics snapshot keeps validated projections and drops invalid numeric groups`() {
+        val json = """{"session":{"id":"chat","title":"Synthetic","workspaceId":"w","updatedAt":1,"running":false,"canExecute":true},"messages":[],"cursor":1,"hasMore":false,"activity":"idle","statistics":{"sessionStats":{"turns":3,"steps":301,"llmMs":1433000,"toolMs":3259000,"ttftMs":1800,"ttftSteps":1,"decodeMs":100000,"decodeTokens":29800},"tokenUsage":{"uncachedInputTokens":1330764,"cacheReadTokens":160899840,"cacheWriteTokens":0,"outputTokens":269587},"contextPressure":{"pressureTokens":95000,"projectedTokens":115000,"contextWindow":166000},"sessionCost":{"usd":0.844,"peakUsd":0,"offPeakUsd":0.844,"unpricedTokens":0,"uncachedInputUsd":0.2,"cacheReadUsd":0.483,"cacheWriteUsd":0,"outputUsd":0.162,"model":"deepseek-flash","rates":{"cacheHit":{"peak":0.006,"offPeak":0.003},"cacheMiss":{"peak":0.3,"offPeak":0.15},"output":{"peak":1.2,"offPeak":0.6}}}}}"""
+        val snapshot = decodeWire<SessionSnapshot>(json).checked("chat")
+        val stats = snapshot.statistics
+        assertNotNull(stats)
+        assertEquals(301, stats!!.sessionStats?.steps)
+        assertEquals(29800L, stats.sessionStats?.decodeTokens)
+        assertEquals(162500191L, stats.tokenUsage?.totalTokens)
+        assertEquals(115000L, stats.contextPressure?.projectedTokens)
+        assertEquals(166000L, stats.contextPressure?.contextWindow)
+        assertEquals("deepseek-flash", stats.sessionCost?.model)
+        assertEquals(0.003, stats.sessionCost?.rates?.cacheHit?.offPeak)
+        assertEquals(269587L, stats.tokenUsage?.outputTokens)
+        val invalid = stats.copy(sessionCost = stats.sessionCost?.copy(usd = -1.0)).checked()
+        assertNull(invalid?.sessionCost)
+        assertEquals("99", dev.dshmobile.app.ui.chat.cacheHitPercent(stats.tokenUsage!!))
+    }
+    @Test fun `team mode and delivered files are additive, validated snapshot fields`() {
+        val snapshot = decodeWire<SessionSnapshot>("""{"session":{"id":"chat","title":"Synthetic","workspaceId":"w","updatedAt":1,"running":false,"canExecute":true},"messages":[],"cursor":1,"hasMore":false,"activity":"idle","teamMode":true,"deliverables":[{"id":"1:0","name":"README.md","description":"Synthetic"},{"id":"bad","name":"Ignored"},{"id":"2:1","name":""}]}""").checked("chat")
+        assertTrue(snapshot.teamMode == true)
+        assertEquals(listOf("README.md"), snapshot.deliverables.map { it.name })
+        assertEquals("""{"requestId":"r","workspaceId":"w","teamMode":true}""", mobileJson.encodeToString(CreateBody("r", "w", teamMode = true)))
+        assertEquals("""{"requestId":"r","enabled":false}""", mobileJson.encodeToString(TeamModeBody("r", false)))
+        val content = DeliverableContent("1:0", "README.md", "Synthetic", "# Heading", 1, true, 9).checked("1:0")
+        assertEquals("README.md", content.name)
+        try { content.copy(id = "other").checked("1:0"); fail("a mismatched file id must be rejected") }
+        catch (failure: MobileFailure) { assertEquals("invalid_response", failure.key) }
+        try { DeliverableContent("1:0", "README.md", null, "bad\u0000text", 1, true).checked("1:0"); fail("NUL text must be rejected") }
+        catch (failure: MobileFailure) { assertEquals("invalid_response", failure.key) }
     }
     @Test fun `snapshot parses queue questions and assistant attachments`() {
         val snapshot = decodeWire<SessionSnapshot>("""{"session":{"id":"chat","title":"Synthetic","workspaceId":"w","updatedAt":1,"running":true,"canExecute":true},"messages":[{"id":"m","role":"assistant","text":"","createdAt":1,"attachments":[{"id":"img","name":"a.png","size":10,"mime":"image/png","kind":"image"}]}],"cursor":1,"hasMore":false,"activity":"waiting","pendingQueue":[{"id":"queued","text":"Later","delivery":"queue"}],"pendingQuestions":[{"callId":"call","state":"continued","questions":[{"id":"q","question":"Choose","options":[{"label":"A"}],"multiSelect":false,"allowFreeText":true}]}]}""").checked("chat")

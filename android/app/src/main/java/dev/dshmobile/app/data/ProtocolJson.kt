@@ -1,7 +1,11 @@
 package dev.dshmobile.app.data
 
 import dev.dshmobile.app.model.AttachmentRef
+import dev.dshmobile.app.model.CostRate
+import dev.dshmobile.app.model.DeliverableContent
 import dev.dshmobile.app.model.PhoneRules
+import dev.dshmobile.app.model.PresentedDeliverable
+import dev.dshmobile.app.model.SessionStatistics
 import dev.dshmobile.app.model.MobileCapabilities
 import dev.dshmobile.app.model.Preset
 import dev.dshmobile.app.model.SessionSnapshot
@@ -37,7 +41,9 @@ internal val mobileJson = Json {
     val result: ReceiptResult? = null, val error: ReceiptError? = null,
 )
 @Serializable internal class PairingBody(val pairingToken: String, val deviceName: String)
-@Serializable internal class CreateBody(val requestId: String, val workspaceId: String, val presetId: String? = null)
+@Serializable internal class CreateBody(val requestId: String, val workspaceId: String, val presetId: String? = null,
+    val model: dev.dshmobile.app.model.ModelSelection? = null, val teamMode: Boolean? = null)
+@Serializable internal class TeamModeBody(val requestId: String, val enabled: Boolean)
 @Serializable internal class MessageBody(val requestId: String, val text: String, val delivery: String? = null, val uploadIds: List<String>? = null)
 @Serializable internal class QueueBody(val requestId: String, val itemId: String, val action: String)
 @Serializable internal class TitleBody(val requestId: String, val title: String)
@@ -56,6 +62,37 @@ internal inline fun <reified T> decodeWire(text: String): T = try {
 }
 
 internal fun validId(id: String): Boolean = id.isNotBlank() && id.length <= 512 && id.none { it.isISOControl() }
+internal fun validDeliverableId(id: String): Boolean = Regex("\\d+:\\d+").matches(id)
+internal fun validDeliverable(item: PresentedDeliverable): Boolean = validDeliverableId(item.id) && item.name.isNotBlank() &&
+    item.name.toByteArray().size <= 256 && item.name.none { it.isISOControl() } &&
+    (item.description?.toByteArray()?.size ?: 0) <= 2048 && item.description?.contains('\u0000') != true
+internal fun DeliverableContent.checked(expectedId: String): DeliverableContent {
+    if (id != expectedId || !validDeliverable(PresentedDeliverable(id, name, description)) || lines < 0 ||
+        text.toByteArray(Charsets.UTF_8).size > 1_100_000 || text.contains('\u0000') || (bytes != null && bytes < 0)) throw MobileFailure("invalid_response")
+    return this
+}
+private fun Double?.validStat(): Boolean = this != null && isFinite() && this >= 0.0
+private fun Long?.validStat(): Boolean = this != null && this >= 0L
+private fun validRate(rate: CostRate) = rate.peak.validStat() && rate.offPeak.validStat()
+internal fun SessionStatistics.checked(): SessionStatistics? {
+    val stats = sessionStats?.takeIf { item ->
+        item.turns >= 0 && item.steps >= 0 && item.ttftSteps >= 0 && item.llmMs.validStat() && item.toolMs.validStat() &&
+            item.ttftMs.validStat() && item.decodeMs.validStat() && item.decodeTokens.validStat()
+    }
+    val usage = tokenUsage?.takeIf { item ->
+        item.uncachedInputTokens.validStat() && item.cacheReadTokens.validStat() && item.cacheWriteTokens.validStat() && item.outputTokens.validStat()
+    }
+    val pressure = contextPressure?.takeIf { item ->
+        listOfNotNull(item.pressureTokens, item.projectedTokens, item.contextWindow).let { values -> values.isNotEmpty() && values.all { it.validStat() } }
+    }
+    val cost = sessionCost?.takeIf { item ->
+        item.usd.validStat() && item.peakUsd.validStat() && item.offPeakUsd.validStat() && item.unpricedTokens.validStat() &&
+            listOfNotNull(item.uncachedInputUsd, item.cacheReadUsd, item.cacheWriteUsd, item.outputUsd).all { it.validStat() } &&
+            (item.model == null || (item.model.length in 1..256 && item.model.none { it.isISOControl() })) &&
+            (item.rates == null || (validRate(item.rates.cacheHit) && validRate(item.rates.cacheMiss) && validRate(item.rates.output)))
+    }
+    return if (stats == null && usage == null && pressure == null && cost == null) null else SessionStatistics(stats, usage, pressure, cost)
+}
 internal fun validRequestId(id: String): Boolean = runCatching { UUID.fromString(id).toString() == id.lowercase() }.getOrDefault(false)
 internal fun SessionSummary.checked(): SessionSummary {
     if (!validId(id) || !validId(workspaceId) || updatedAt < 0 || title.length > 4096) throw MobileFailure("invalid_response")
@@ -94,6 +131,8 @@ internal fun SessionSnapshot.checked(expectedId: String): SessionSnapshot {
         runningSubagents = maxOf(session.runningSubagents.coerceAtLeast(0), runningSubagents.coerceAtLeast(0)),
         messages = messages.map { message -> (if (message.role in setOf("user", "assistant", "system")) message else message.copy(role = "system", text = "")).copy(attachments = safeAttachments(message.attachments)) },
         pendingQueue = pendingQueue.map { it.copy(attachments = safeAttachments(it.attachments)) },
+        deliverables = deliverables.filter(::validDeliverable).distinctBy { it.id }.take(60),
+        statistics = statistics?.checked(),
         activity = if (unknown) "unknown" else activity,
         notice = if (unknown) "unsupported" else notice,
         activityDetail = activityDetail?.takeIf { !unknown && activity in setOf("running", "waiting") }?.copy(
