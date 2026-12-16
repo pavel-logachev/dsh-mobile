@@ -5,7 +5,7 @@ import { createQuestionBridge } from './question-bridge.ts';
 import type { QuestionServices } from './question-bridge.ts';
 import type { DshAdapterOptions } from './dsh-adapter.ts';
 import { createDshAdapter } from './dsh-adapter.ts';
-import type { DshAgentPresets, DshEvents, DshModelController, DshSessionController } from './dsh-adapter.ts';
+import type { DshAgentPresets, DshAgentTeams, DshEvents, DshModelController, DshSessionController, DshWorkspaceFiles } from './dsh-adapter.ts';
 import { HostError } from './errors.ts';
 import { loadConfiguration, prepareConfiguration } from './config.ts';
 import { HostState } from './state.ts';
@@ -23,6 +23,8 @@ export type Config = (HostConfiguration & { dshVersion: string; configPath?: nev
 export interface CompanionContext {
   sessionController: DshSessionController;
   modelController?: DshModelController;
+  agentTeams?: DshAgentTeams;
+  workspaceFiles?: DshWorkspaceFiles;
   agentPresets?: DshAgentPresets;
   fileUploads?: DshAdapterOptions['fileUploads'];
   attachments?: DshAdapterOptions['attachments'];
@@ -34,7 +36,7 @@ export interface CompanionContext {
   /** Inspected public header stat and optional read-only journal handle API. */
   sessionPersistence?: Partial<OutcomePersistence> & { stat(id: string, options?: { signal?: AbortSignal }): Promise<{ readonly header: unknown } | undefined> };
   /** Cordis 4.0.4 active lookup bypasses inject and returns fresh tracing proxies. */
-  get?<K extends 'workspaceRegistry' | 'sessions' | 'agents' | 'sessionPersistence' | 'fileUploads' | 'attachments' | 'userQuestions' | 'llm' | 'modelController'>(name: K): ({ workspaceRegistry: DshWorkspaceRegistry; sessions: NonNullable<CompanionContext['sessions']>; agents: NonNullable<CompanionContext['agents']>; sessionPersistence: NonNullable<CompanionContext['sessionPersistence']>; fileUploads: NonNullable<CompanionContext['fileUploads']>; attachments: NonNullable<CompanionContext['attachments']>; userQuestions: QuestionServices; llm: NonNullable<CompanionContext['llm']>; modelController: DshModelController })[K] | undefined;
+  get?<K extends 'workspaceRegistry' | 'sessions' | 'agents' | 'sessionPersistence' | 'fileUploads' | 'attachments' | 'userQuestions' | 'llm' | 'modelController' | 'agentTeams' | 'workspaceFiles'>(name: K): ({ workspaceRegistry: DshWorkspaceRegistry; sessions: NonNullable<CompanionContext['sessions']>; agents: NonNullable<CompanionContext['agents']>; sessionPersistence: NonNullable<CompanionContext['sessionPersistence']>; fileUploads: NonNullable<CompanionContext['fileUploads']>; attachments: NonNullable<CompanionContext['attachments']>; userQuestions: QuestionServices; llm: NonNullable<CompanionContext['llm']>; modelController: DshModelController; agentTeams: DshAgentTeams; workspaceFiles: DshWorkspaceFiles })[K] | undefined;
   on(name: string, listener: (...args: any[]) => any, options?: { global: boolean; prepend?: boolean }): () => unknown;
 }
 export const name = 'dsh-mobile-companion';
@@ -109,6 +111,8 @@ export async function apply(ctx: CompanionContext, config: Config): Promise<() =
     const userQuestions = ctx.get ? ctx.get('userQuestions') : ctx.userQuestions;
     const llm = ctx.get ? ctx.get('llm') : ctx.llm;
     const modelController = ctx.get ? ctx.get('modelController') : ctx.modelController;
+    const agentTeams = ctx.get ? ctx.get('agentTeams') : ctx.agentTeams;
+    const workspaceFiles = ctx.get ? ctx.get('workspaceFiles') : ctx.workspaceFiles;
     // Validate/canonicalize before opening private state; plugin owns its lifetime.
     hostConfig = (await prepareConfiguration(hostConfig)).config;
     state = new HostState(hostConfig.statePath);
@@ -117,6 +121,7 @@ export async function apply(ctx: CompanionContext, config: Config): Promise<() =
       ...(typeof persistence()?.open === 'function' ? { promptJournal: promptJournal(() => { const backend = persistence(); return typeof backend?.open === 'function' ? backend as OutcomePersistence : undefined; }) } : {}),
       ...(fileUploads ? { fileUploads } : {}), ...(attachments ? { attachments } : {}),
       ...(modelController ? { modelCatalog: () => modelController.catalog() } : {}),
+      ...(agentTeams ? { agentTeams } : {}), ...(workspaceFiles ? { workspaceFiles } : {}),
       ...(llm ? { modelInfo: (provider, model, signal) => llm.resolveModelInfo(provider, model, signal) } : {}),
       ...(questions ? { questionBridge: questions, answerContinued: async (sessionId, callId, answer) => {
         const resolved = await ctx.sessionController.resolveAgent!(sessionId);

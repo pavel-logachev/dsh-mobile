@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -59,7 +60,7 @@ import dev.dshmobile.app.voice.rememberVoiceDictation
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NewChatSheet(state: MobileState, preferredProject: String?, onDismiss: () -> Unit, onCreate: (String, String?, ModelSelection?) -> Unit,
+internal fun NewChatSheet(state: MobileState, preferredProject: String?, onDismiss: () -> Unit, onCreate: (String, String?, ModelSelection?, Boolean?) -> Unit,
     task: String = "", onTask: (String) -> Unit = {}, catalog: ModelCatalog? = null, modelsLoading: Boolean = false,
     modelsFailed: Boolean = false, onLoadModels: () -> Unit = {}, onRetryModels: () -> Unit = onLoadModels) {
     val projects = remember(state.workspaces, state.sessions) { projectSummaries(state.workspaces, state.sessions) }
@@ -69,6 +70,8 @@ internal fun NewChatSheet(state: MobileState, preferredProject: String?, onDismi
     var preset by rememberSaveable { mutableStateOf<String?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
     val canChooseModel = state.capabilities?.models == true && state.capabilities?.createModelSelection == true
+    val canChooseTeam = state.capabilities?.teamMode == true
+    var teamEnabled by rememberSaveable { mutableStateOf(false) }
     var selectedProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedEffort by rememberSaveable { mutableStateOf<String?>(null) }
@@ -153,6 +156,16 @@ internal fun NewChatSheet(state: MobileState, preferredProject: String?, onDismi
                     TextButton(onClick = onRetryModels) { Text(stringResource(R.string.mobile_retry_generic)) }
                 }
             }
+            if (canChooseTeam) Row(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainerHigh)
+                .toggleable(value = teamEnabled, role = Role.Switch, onValueChange = { teamEnabled = it })
+                .padding(horizontal = 14.dp, vertical = 10.dp).testTag("new_chat_team_toggle"), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.mobile_team_label), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.mobile_team_description), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = muted)
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = teamEnabled, onCheckedChange = null)
+            }
             val hint = stringResource(R.string.mobile_task_hint)
             val voice = rememberVoiceDictation("new_chat") { dictated ->
                 onTask(appendDictatedText(task, dictated))
@@ -178,7 +191,8 @@ internal fun NewChatSheet(state: MobileState, preferredProject: String?, onDismi
             val withTask = task.isNotBlank()
             Button(onClick = {
                     val selection = modelSelection.takeIf { canChooseModel && modelSelectionValid }
-                    workspace?.let { onCreate(it, preset, selection) }
+                    val selectedTeam = if (canChooseTeam) teamEnabled else null
+                    workspace?.let { onCreate(it, preset, selection, selectedTeam) }
                 }, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 52.dp).testTag("create_chat"),
                 enabled = canCreate(state) && !tooLong && state.workspaces.any { it.id == workspace && it.canExecute } && (preset == null || state.presets.any { it.id == preset }) && (!canChooseModel || modelSelectionValid),
                 shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = accents.action, contentColor = accents.onAction,

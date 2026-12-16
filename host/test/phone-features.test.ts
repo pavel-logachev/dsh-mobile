@@ -51,6 +51,55 @@ test('new chat carries an optional initial model selection, replays once and req
   assert.equal(unsupported.status, 400); assert.equal((await unsupported.json()).error.code, 'invalid_request'); assert.equal(seen.length, 1);
 });
 
+test('new chat carries Agent teamwork only when the host advertises teamMode', async t => {
+  const { adapter, pair, request } = await setup(t);
+  const seen: any[] = [];
+  adapter.createSession = async (input: any) => { seen.push(input); return { sessionId: 'chat' }; };
+  adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, teamMode: true, questions: false, attachments: false });
+  const token = pair().deviceToken;
+  const requestId = randomUUID(), body = { requestId, workspaceId: 'w', teamMode: true };
+  const ok = await request('/sessions', token, body); assert.equal(ok.status, 201);
+  assert.equal(seen[0].teamMode, true); assert.equal(seen.length, 1);
+  assert.equal((await request('/sessions', token, body)).status, 201); assert.equal(seen.length, 1, 'exact replay does not repeat the composite create');
+  assert.equal((await request('/sessions', token, { ...body, teamMode: false })).status, 409, 'changed team mode is a different canonical payload');
+  assert.equal((await request('/sessions', token, { requestId: randomUUID(), workspaceId: 'w', teamMode: 'yes' })).status, 400);
+  adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, questions: false, attachments: false });
+  const unsupported = await request('/sessions', token, { requestId: randomUUID(), workspaceId: 'w', teamMode: true });
+  assert.equal(unsupported.status, 400); assert.equal((await unsupported.json()).error.code, 'invalid_request'); assert.equal(seen.length, 1);
+});
+
+test('existing chat toggles Agent Teams through the guarded mutation route', async t => {
+  const { adapter, pair, request, calls } = await setup(t);
+  adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, teamMode: true, questions: false, attachments: false });
+  const token = pair().deviceToken, body = { requestId: randomUUID(), enabled: true };
+  const ok = await request('/sessions/chat/team-mode', token, body); assert.equal(ok.status, 200);
+  assert.deepEqual(calls.at(-1)[1], { kind: 'teamMode', enabled: true });
+  assert.equal((await request('/sessions/chat/team-mode', token, body)).status, 200); assert.equal(calls.filter(c => (c as any)[1]?.kind === 'teamMode').length, 1, 'replay avoids a second upstream toggle');
+  adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, questions: false, attachments: false });
+  assert.equal((await request('/sessions/chat/team-mode', token, { requestId: randomUUID(), enabled: false })).status, 503);
+});
+
+test('presented deliverables appear in snapshots and are downloadable only by visible opaque id', async t => {
+  const { adapter, snapshot, pair, request } = await setup(t);
+  snapshot.teamMode = false;
+  snapshot.deliverables = [{ id: '1:0', name: 'README.md', description: 'Synthetic deliverable' }];
+  adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, deliverables: true, questions: false, attachments: false });
+  let reads = 0;
+  adapter.deliverable = async (sessionId: string, id: string) => { reads++; assert.equal(sessionId, 'chat'); assert.equal(id, '1:0');
+    return { id: '1:0', name: 'README.md', description: 'Synthetic deliverable', text: '# Synthetic\n\nBody', lines: 3, eof: true, bytes: 19 }; };
+  const read = pair(false).deviceToken;
+  const snapped = await (await request('/sessions/chat', read)).json();
+  assert.equal(snapped.teamMode, false); assert.deepEqual(snapped.deliverables, snapshot.deliverables);
+  const file = await request('/sessions/chat/deliverables/1:0', read); assert.equal(file.status, 200);
+  assert.equal((await file.json()).text, '# Synthetic\n\nBody'); assert.equal(reads, 1);
+  assert.equal((await request('/sessions/chat/deliverables/9:0', read)).status, 404); assert.equal(reads, 1);
+  snapshot.deliverables = [];
+  assert.equal((await request('/sessions/chat/deliverables/1:0', read)).status, 404, 'no longer visible means no longer downloadable');
+  snapshot.deliverables = [{ id: '1:0', name: 'README.md', description: 'Synthetic deliverable' }];
+  adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, questions: false, attachments: false });
+  assert.equal((await request('/sessions/chat/deliverables/1:0', read)).status, 503);
+});
+
 test('question commands authorize, validate against pending schema, replay and expire', async t => {
   const { adapter, snapshot, pair, request, calls } = await setup(t);
   adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, questions: true, attachments: false });

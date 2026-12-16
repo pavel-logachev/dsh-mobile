@@ -31,6 +31,9 @@ object AttachmentRefsSerializer : kotlinx.serialization.KSerializer<List<Attachm
 @Serializable data class CatalogModel(val provider: String, val id: String, val name: String, val supportsImages: Boolean? = null,
     val reasoningEfforts: List<ReasoningEffort> = emptyList(), val defaultEffort: String? = null)
 @Serializable data class ModelCatalog(val items: List<CatalogModel>, val default: ModelSelection? = null)
+@Serializable data class PresentedDeliverable(val id: String, val name: String, val description: String? = null)
+@Serializable data class DeliverableContent(val id: String, val name: String, val description: String? = null,
+    val text: String, val lines: Int, val eof: Boolean = true, val bytes: Long? = null)
 
 /** A new-chat model choice is optional, but when present must name a live model and its effort. */
 fun validNewChatModelSelection(catalog: ModelCatalog?, selection: ModelSelection?): Boolean {

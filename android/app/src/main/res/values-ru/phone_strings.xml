@@ -73,6 +73,16 @@
     <string name="mobile_model_effort_title">Усилия рассуждения</string>
     <string name="mobile_model_effort_default">По умолчанию для модели</string>
     <string name="mobile_model_effort_default_named">По умолчанию · %1$s</string>
+    <string name="mobile_team_label">Включить командную работу агентов</string>
+    <string name="mobile_team_description">Координация работы и прогресса агентов через общую доску задач. Даёт лучший результат на сложных задачах, но расходует больше токенов.</string>
+    <string name="mobile_presented_files_title">Файлы</string>
+    <string name="mobile_file_kind_markdown">Markdown · нажмите, чтобы прочитать</string>
+    <string name="mobile_file_kind_text">Текстовый файл · нажмите, чтобы прочитать</string>
+    <string name="mobile_file_viewer_markdown">Markdown</string>
+    <string name="mobile_file_viewer_code">Код</string>
+    <string name="mobile_file_viewer_lines">Строк: %1$d</string>
+    <string name="mobile_file_viewer_failed">Не удалось открыть файл.</string>
+    <string name="mobile_file_viewer_partial">Показана только первая часть файла.</string>
     <string name="mobile_model_change_failed">Не удалось сменить модель.</string>
     <string name="mobile_model_unknown">Модель пока неизвестна</string>
     <string name="mobile_attach_too_large_total">Вложения вместе больше 200 МиБ. Уберите часть, чтобы отправить.</string>

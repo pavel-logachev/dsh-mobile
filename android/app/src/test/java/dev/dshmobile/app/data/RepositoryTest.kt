@@ -18,6 +18,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.CoroutineStart
@@ -60,6 +61,7 @@ class RepositoryTest {
         var otherSnapshot: (() -> MockResponse)? = null
         var chatSnapshot: (() -> MockResponse)? = null
         var create: ((RecordedRequest) -> MockResponse)? = null
+        var deliverableResponse: (() -> MockResponse)? = null
         val deletedUploads = java.util.concurrent.CopyOnWriteArrayList<String>()
         var uploadCount = 0
         var failIndex = false
@@ -90,9 +92,10 @@ class RepositoryTest {
             "/v1/sessions/chat/uploads" -> { uploadCount++; json("""{"uploadId":"fresh-$uploadCount","expiresAt":9999999999999,"attachment":{"id":"ref","name":"test.txt","size":4,"mime":"text/plain","kind":"file"}}""", 201) }
             "/v1/sessions/chat/events" -> events()
             "/v1/sessions/chat/messages", "/v1/sessions/other/messages" -> { mutations += request; message(request) }
-            "/v1/sessions/chat/cancellations", "/v1/sessions/chat/queue", "/v1/sessions/chat/title", "/v1/sessions/chat/model", "/v1/sessions/chat/answers" -> { mutations += request; message(request) }
+            "/v1/sessions/chat/cancellations", "/v1/sessions/chat/queue", "/v1/sessions/chat/title", "/v1/sessions/chat/model", "/v1/sessions/chat/team-mode", "/v1/sessions/chat/answers" -> { mutations += request; message(request) }
             else -> if (request.requestUrl?.encodedPath?.startsWith("/v1/commands/") == true)
-                receipt(request.requestUrl!!.pathSegments.last()) else json("{}", 404)
+                receipt(request.requestUrl!!.pathSegments.last()) else if (request.requestUrl?.encodedPath?.startsWith("/v1/sessions/chat/deliverables/") == true)
+                deliverableResponse?.invoke() ?: json("{}", 404) else json("{}", 404)
             }
         }
     }
@@ -1510,20 +1513,22 @@ class RepositoryTest {
             assertFalse(repo.state.value.snapshot!!.session.canExecute)
         }
     }
-    @Test fun `new chat sends its optional model selection and refuses it on an old host`() = runBlocking {
+    @Test fun `new chat sends its optional model selection and Agent teamwork`() = runBlocking {
         withRepository { repo, _, fixture, _ ->
-            fixture.capabilities = fixture.capabilities.replace("\"sessions\":true", "\"sessions\":true,\"models\":true,\"createModelSelection\":true")
+            fixture.capabilities = fixture.capabilities.replace("\"sessions\":true", "\"sessions\":true,\"models\":true,\"createModelSelection\":true,\"teamMode\":true")
             repo.refresh()
             val requestId = java.util.UUID.randomUUID().toString()
             fixture.create = { request ->
                 json("""{"requestId":"${requestId(request)}","status":"accepted","result":{"sessionId":"other"},"updatedAt":30}""", 201)
             }
-            repo.createSessionWithSelection("workspace", null, requestId, ModelSelection("provider", "model", "high"))
+            repo.createSessionWithOptions("workspace", null, requestId, ModelSelection("provider", "model", "high"), true)
             val sent = fixture.mutations.single().body.clone().readUtf8()
-            val model = Json.parseToJsonElement(sent).jsonObject["model"]!!.jsonObject
+            val body = Json.parseToJsonElement(sent).jsonObject
+            val model = body["model"]!!.jsonObject
             assertEquals("provider", model["provider"]!!.jsonPrimitive.content)
             assertEquals("model", model["model"]!!.jsonPrimitive.content)
             assertEquals("high", model["reasoningEffort"]!!.jsonPrimitive.content)
+            assertEquals(true, body["teamMode"]!!.jsonPrimitive.boolean)
             assertEquals(1, fixture.mutations.size)
         }
     }
@@ -1532,6 +1537,50 @@ class RepositoryTest {
             repo.createSessionWithSelection("workspace", null, java.util.UUID.randomUUID().toString(), ModelSelection("provider", "model", "high"))
             assertEquals("unsupported", repo.state.value.error)
             assertTrue(fixture.mutations.isEmpty())
+        }
+    }
+    @Test fun `new chat refuses Agent teamwork when the host lacks the capability`() = runBlocking {
+        withRepository { repo, _, fixture, _ ->
+            repo.createSessionWithOptions("workspace", null, java.util.UUID.randomUUID().toString(), null, true)
+            assertEquals("unsupported", repo.state.value.error)
+            assertTrue(fixture.mutations.isEmpty())
+        }
+    }
+    @Test fun `existing chat toggles Agent teamwork through a durable mutation`() = runBlocking {
+        withRepository { repo, _, fixture, _ ->
+            fixture.capabilities = fixture.capabilities.replace("\"sessions\":true", "\"sessions\":true,\"teamMode\":true")
+            fixture.snapshotText = snapshot().replace("\"activity\":\"idle\"", "\"activity\":\"idle\",\"teamMode\":false")
+            fixture.message = { request -> json("""{"requestId":"${requestId(request)}","status":"accepted","updatedAt":30}""") }
+            repo.refresh()
+            assertEquals(false, repo.state.value.snapshot!!.teamMode)
+            repo.setTeamMode(true)
+            val sent = fixture.mutations.single()
+            assertEquals("/v1/sessions/chat/team-mode", sent.requestUrl?.encodedPath)
+            val body = Json.parseToJsonElement(sent.body.clone().readUtf8()).jsonObject
+            assertEquals(true, body["enabled"]!!.jsonPrimitive.boolean)
+            assertTrue(body["requestId"]!!.jsonPrimitive.content.isNotBlank())
+        }
+    }
+    @Test fun `presented text deliverable is visible and downloaded only from the live snapshot`() = runBlocking {
+        withRepository { repo, _, fixture, _ ->
+            fixture.capabilities = fixture.capabilities.replace("\"sessions\":true", "\"sessions\":true,\"deliverables\":true")
+            fixture.snapshotText = snapshot().replace("\"activity\":\"idle\"",
+                "\"activity\":\"idle\",\"deliverables\":[{\"id\":\"1:0\",\"name\":\"README.md\",\"description\":\"Synthetic description\"}]")
+            fixture.deliverableResponse = {
+                json("""{"id":"1:0","name":"README.md","description":"Synthetic description","text":"# Synthetic heading","lines":1,"eof":true,"bytes":19}""")
+            }
+            repo.refresh()
+            assertEquals("README.md", repo.state.value.snapshot!!.deliverables.single().name)
+            val content = repo.deliverable("chat", "1:0")
+            assertEquals("Synthetic heading", content.text.removePrefix("# "))
+            assertEquals(1, content.lines)
+            val reads = fixture.requests.count { it.requestUrl?.encodedPath?.startsWith("/v1/sessions/chat/deliverables/") == true }
+            try {
+                repo.deliverable("chat", "2:0")
+                fail("an id absent from the visible snapshot must not be fetched")
+            } catch (failure: MobileFailure) { assertEquals("unsupported", failure.key) }
+            assertEquals(1, fixture.requests.count { it.requestUrl?.encodedPath?.startsWith("/v1/sessions/chat/deliverables/") == true })
+            assertEquals(reads, 1)
         }
     }
     @Test fun `accepted create stays resolved if followup index response is lost`() = runBlocking {

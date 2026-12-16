@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createDshAdapter } from '../src/dsh-adapter.ts';
 import { HostError } from '../src/errors.ts';
-import type { DshModelCatalog, DshSessionController } from '../src/dsh-adapter.ts';
+import type { DshAgentTeams, DshModelCatalog, DshSessionController } from '../src/dsh-adapter.ts';
 
 const catalog: DshModelCatalog = {
   default: { provider: 'deepseek', model: 'v4', reasoningEffort: 'high' },
@@ -16,10 +16,10 @@ function controller(overrides: Partial<DshSessionController> = {}): DshSessionCo
   return { async list() { return { items: [] }; }, follow() { throw new Error('unused'); }, async page() { return {}; }, async projections() { return {}; },
     async create() { return { sessionId: 'chat' }; }, async prompt() { return {}; }, cancel() { return {}; }, ...overrides };
 }
-async function setup(t: any, options: { controller?: DshSessionController; modelCatalog?: () => Promise<DshModelCatalog> } = {}) {
+async function setup(t: any, options: { controller?: DshSessionController; modelCatalog?: () => Promise<DshModelCatalog>; agentTeams?: DshAgentTeams } = {}) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'mobile-model-create-'))); await mkdir(join(dir, 'w'));
   const adapter = await createDshAdapter({ dshVersion: '0.3.0-rc.1', workspaces: [{ id: 'w', name: 'W', path: join(dir, 'w') }],
-    sessionController: options.controller ?? controller(), ...(options.modelCatalog ? { modelCatalog: options.modelCatalog } : {}), modelInfo: async () => ({ inputModalities: ['text', 'image'] }) });
+    sessionController: options.controller ?? controller(), ...(options.modelCatalog ? { modelCatalog: options.modelCatalog } : {}), ...(options.agentTeams ? { agentTeams: options.agentTeams } : {}), modelInfo: async () => ({ inputModalities: ['text', 'image'] }) });
   t.after(async () => { adapter.dispose(); await rm(dir, { recursive: true, force: true }); });
   return { adapter, signal: new AbortController().signal };
 }
@@ -65,4 +65,32 @@ test('selectModel failure after create is indeterminate rather than a clean reje
   await assert.rejects(adapter.createSession({ workspaceId: 'w', requestId: randomUUID(), model: { provider: 'deepseek', model: 'v4', reasoningEffort: 'high' } }, signal, 'w'),
     (error: any) => error?.code === 'unavailable');
   assert.equal(created, 1);
+});
+
+test('new-chat Agent teamwork is applied through the resolved root before create returns', async t => {
+  const calls: unknown[] = [];
+  const rootAgent = { id: 'synthetic-root-agent' };
+  const controllerWithTeam = controller({
+    async create() { calls.push('create'); return { sessionId: 'session-created' }; },
+    async resolveAgent(id) { calls.push(`resolve:${id}`); return { agent: rootAgent }; },
+  });
+  const { adapter, signal } = await setup(t, { controller: controllerWithTeam,
+    agentTeams: { async setEnabled(agent, enabled) { calls.push(['team', agent, enabled]); } } });
+  assert.equal(adapter.phoneCapabilities().teamMode, true);
+  await adapter.createSession({ workspaceId: 'w', requestId: randomUUID(), teamMode: true }, signal, 'w');
+  assert.deepEqual(calls, ['create', 'resolve:session-created', ['team', rootAgent, true]]);
+});
+
+test('Agent teamwork failure after create is indeterminate and missing support never creates', async t => {
+  let created = 0;
+  const controllerWithCreate = controller({ async create() { created++; return { sessionId: 'session-created' }; }, async resolveAgent() { return { agent: {} }; } });
+  const unsupported = await setup(t, { controller: controllerWithCreate });
+  assert.equal(unsupported.adapter.phoneCapabilities().teamMode, false);
+  await assert.rejects(unsupported.adapter.createSession({ workspaceId: 'w', requestId: randomUUID(), teamMode: true }, unsupported.signal, 'w'), { code: 'invalid_request' });
+  assert.equal(created, 0);
+
+  const failing = await setup(t, { controller: controllerWithCreate, agentTeams: { async setEnabled() { throw new HostError('invalid_request'); } } });
+  await assert.rejects(failing.adapter.createSession({ workspaceId: 'w', requestId: randomUUID(), teamMode: true }, failing.signal, 'w'),
+    (error: any) => error?.code === 'unavailable');
+  assert.equal(created, 1, 'the Session may exist even though the composite create is indeterminate');
 });

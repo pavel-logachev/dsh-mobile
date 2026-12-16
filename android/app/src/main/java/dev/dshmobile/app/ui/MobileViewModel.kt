@@ -67,6 +67,7 @@ class MobileViewModel @JvmOverloads constructor(application: Application,
         val session = state.value.snapshot?.session?.id ?: return
         phoneMutation("model", { repository.selectModel(selection) }) { selectedModels = selectedModels + (session to selection); accepted() }
     }
+    fun setTeamMode(enabled: Boolean) = phoneMutation("teamMode", { repository.setTeamMode(enabled) }) {}
     fun answer(callId: String, answer: dev.dshmobile.app.model.QuestionAnswer) {
         val session = state.value.snapshot?.session?.id ?: return
         phoneMutation("answer:$callId", { repository.answer(callId, answer) }) {
@@ -77,6 +78,7 @@ class MobileViewModel @JvmOverloads constructor(application: Application,
     fun skipQuestion(callId: String) = phoneMutation("answer:$callId", { repository.skipQuestion(callId) }) {}
     suspend fun loadImage(session: String, id: String) = repository.image(session, id)
     suspend fun loadFile(session: String, id: String) = repository.file(session, id)
+    suspend fun loadDeliverable(session: String, id: String) = repository.deliverable(session, id)
 
     // Memory-only: invitation secrets never enter SavedState, logs, or Compose saveable state.
     private val pairingInput = PairingInput(viewModelScope, repository::pair)
@@ -204,7 +206,7 @@ class MobileViewModel @JvmOverloads constructor(application: Application,
 
     /** Only the checked receipt identity can authorize this continuation, never a changed snapshot. */
     fun createSession(workspaceId: String, presetId: String?, task: String = "",
-        selection: dev.dshmobile.app.model.ModelSelection? = null) {
+        selection: dev.dshmobile.app.model.ModelSelection? = null, teamMode: Boolean? = null) {
         if (interactionBlocked || state.value.busy || state.value.pending != null) return
         val requestId = java.util.UUID.randomUUID().toString()
         firstTaskContinuation = task.takeIf { it.isNotBlank() }?.let { FirstTaskContinuation(requestId, it) }
@@ -212,7 +214,7 @@ class MobileViewModel @JvmOverloads constructor(application: Application,
         viewModelScope.launch {
             try {
                 editorActions.withLock {
-                    repository.createSessionWithSelection(workspaceId, presetId, requestId, selection)
+                    repository.createSessionWithOptions(workspaceId, presetId, requestId, selection, teamMode)
                     if (state.value.pending == null && repository.acceptedCreate.value?.requestId != requestId) firstTaskContinuation = null
                 }
             } finally { interactionBlocked = false }

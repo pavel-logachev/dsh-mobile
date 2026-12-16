@@ -26,6 +26,8 @@ interface MobileRepository {
     /** Optional initial model applies before the create receipt is accepted; old hosts ignore it only in fakes. */
     suspend fun createSessionWithSelection(workspaceId: String, presetId: String?, requestId: String, selection: dev.dshmobile.app.model.ModelSelection?) =
         createSession(workspaceId, presetId, requestId)
+    suspend fun createSessionWithOptions(workspaceId: String, presetId: String?, requestId: String,
+        selection: dev.dshmobile.app.model.ModelSelection?, teamMode: Boolean?) = createSessionWithSelection(workspaceId, presetId, requestId, selection)
     suspend fun updateDraft(text: String)
     suspend fun sendMessage(text: String)
     /** Refused local tap/preparation only: no network dispatch has been admitted. */
@@ -34,9 +36,11 @@ interface MobileRepository {
     suspend fun queueAction(itemId: String, action: String) {}
     suspend fun rename(title: String) {}
     suspend fun selectModel(selection: dev.dshmobile.app.model.ModelSelection) {}
+    suspend fun setTeamMode(enabled: Boolean) {}
     suspend fun answer(callId: String, answer: dev.dshmobile.app.model.QuestionAnswer) {}
     suspend fun skipQuestion(callId: String) {}
     suspend fun file(sessionId: String, attachmentId: String): ByteArray = byteArrayOf()
+    suspend fun deliverable(sessionId: String, deliverableId: String): dev.dshmobile.app.model.DeliverableContent = throw MobileFailure("unsupported")
     suspend fun models(): dev.dshmobile.app.model.ModelCatalog = dev.dshmobile.app.model.ModelCatalog(emptyList())
     suspend fun upload(sessionId: String, attachment: dev.dshmobile.app.model.DraftAttachment, open: () -> java.io.InputStream, progress: (Int) -> Unit): dev.dshmobile.app.model.DraftAttachment = attachment
     suspend fun image(sessionId: String, attachmentId: String): ByteArray = byteArrayOf()

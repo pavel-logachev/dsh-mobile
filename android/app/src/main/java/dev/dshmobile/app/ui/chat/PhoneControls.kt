@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -23,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -139,7 +141,8 @@ internal fun RenameDialog(title: String, busy: Boolean, error: Boolean, onDismis
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ModelSheet(catalog: ModelCatalog?, current: ModelSelection?, loading: Boolean, failed: Boolean, busy: Boolean, imagesNeeded: Boolean,
-    onRetry: () -> Unit, onDismiss: () -> Unit, onSelect: (ModelSelection) -> Unit) {
+    onRetry: () -> Unit, onDismiss: () -> Unit, teamMode: Boolean? = null, teamBusy: Boolean = false,
+    onTeamMode: ((Boolean) -> Unit)? = null, onSelect: (ModelSelection) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     var pendingKey by rememberSaveable { mutableStateOf<String?>(null) }
     val allItems = catalog?.items.orEmpty()
@@ -151,6 +154,18 @@ internal fun ModelSheet(catalog: ModelCatalog?, current: ModelSelection?, loadin
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp)) {
             if (pending == null) {
+                if (teamMode != null && onTeamMode != null) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .toggleable(value = teamMode, enabled = !teamBusy && !busy, role = Role.Switch, onValueChange = onTeamMode)
+                        .padding(horizontal = 14.dp, vertical = 10.dp).testTag("model_team_toggle"), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.mobile_team_label), style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.mobile_team_description), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = teamMode, onCheckedChange = null, enabled = !teamBusy && !busy)
+                    }
+                }
                 Text(stringResource(R.string.mobile_model_title), style = MaterialTheme.typography.titleLarge)
                 if (imagesNeeded) Text(stringResource(R.string.mobile_model_images_needed), color = LocalMobileColors.current.warning, style = MaterialTheme.typography.bodySmall)
                 if (loading) Spinner(Modifier.padding(20.dp), size = 20.dp)
