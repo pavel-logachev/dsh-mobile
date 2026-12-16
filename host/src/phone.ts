@@ -1,7 +1,9 @@
 import { HostError } from './errors.ts';
 
 export const HOST_VERSION = '1.0.0';
-export interface PhoneCapabilities { steer: boolean; queue: boolean; rename: boolean; models: boolean; questions: boolean; questionSkip?: boolean; fileDownload?: boolean; attachments: boolean }
+export interface PhoneCapabilities { steer: boolean; queue: boolean; rename: boolean; models: boolean; createModelSelection?: boolean; teamMode?: boolean; deliverables?: boolean; questions: boolean; questionSkip?: boolean; fileDownload?: boolean; attachments: boolean }
+export interface PresentedDeliverable { id: string; name: string; description?: string }
+export interface DeliverableContent extends PresentedDeliverable { text: string; lines: number; eof: boolean; bytes?: number }
 export type Delivery = 'queue' | 'steer';
 export interface AttachmentRef { id: string; name: string; size: number; mime: string; kind: 'image' | 'file' }
 export interface QuestionItem { id: string; header?: string; question: string; detail?: string; options: { label: string; displayLabel?: string; description?: string; recommended?: boolean }[]; multiSelect: boolean; allowFreeText: boolean }
@@ -11,8 +13,8 @@ export interface QueueItem { id: string; text: string; delivery: Delivery; reque
 export interface SessionModel { provider: string; id: string; reasoningEffort?: string }
 export interface ResolvedQuestion { callId: string; outcome: 'answered' | 'skipped'; answers: QuestionAnswer['answers'] }
 export interface ModelSelection { provider: string; model: string; reasoningEffort?: string }
-export interface ModelCatalog { items: { provider: string; id: string; name: string; supportsImages: boolean | null; reasoningEfforts?: { id: string; name: string }[] }[]; default?: ModelSelection }
-export type SessionMutation = { kind: 'queue'; itemId: string; action: 'steer' | 'remove' } | { kind: 'rename'; title: string } | ({ kind: 'model' } & ModelSelection) | ({ kind: 'answer'; callId: string } & ({ answer: QuestionAnswer; skip?: never } | { skip: true; answer?: never }));
+export interface ModelCatalog { items: { provider: string; id: string; name: string; supportsImages: boolean | null; reasoningEfforts?: { id: string; name: string }[]; defaultEffort?: string }[]; default?: ModelSelection }
+export type SessionMutation = { kind: 'queue'; itemId: string; action: 'steer' | 'remove' } | { kind: 'rename'; title: string } | { kind: 'teamMode'; enabled: boolean } | ({ kind: 'model' } & ModelSelection) | ({ kind: 'answer'; callId: string } & ({ answer: QuestionAnswer; skip?: never } | { skip: true; answer?: never }));
 /** Server-owned staged value, never accepted as a client-supplied durable reference. */
 export type UpstreamAttachmentPart = { type: 'file'; receiptId: string } | { type: 'image'; mediaType: ImageMime; data: string; name?: string };
 export interface UploadedAttachment { ref: AttachmentRef; upstream: UpstreamAttachmentPart }
@@ -44,10 +46,18 @@ export function validateAnswer(pending: PendingQuestion, answer: QuestionAnswer)
     if (!a || a.selected.some(s => !q.options.some(o => o.label === s)) || (!q.multiSelect && a.selected.length + (a.custom ? 1 : 0) > 1) || (!q.allowFreeText && a.custom !== undefined)) throw new HostError('invalid_request');
   }
 }
+export function parseModelSelection(value: unknown): ModelSelection {
+  const body = record(value);
+  if (!body) throw new HostError('invalid_request');
+  strict(body, ['provider', 'model', 'reasoningEffort'], ['provider', 'model']);
+  if (!identifier(body.provider) || !identifier(body.model) || (body.reasoningEffort !== undefined && !identifier(body.reasoningEffort))) throw new HostError('invalid_request');
+  return { provider: body.provider, model: body.model, ...(body.reasoningEffort !== undefined ? { reasoningEffort: body.reasoningEffort as string } : {}) };
+}
 export function parseMutation(route: string, body: Record<string, unknown>): SessionMutation {
   switch (route) {
     case 'queue': strict(body, ['requestId', 'itemId', 'action']); if (!identifier(body.itemId) || !['steer', 'remove'].includes(body.action as string)) break; return { kind: 'queue', itemId: body.itemId, action: body.action as 'steer' | 'remove' };
     case 'title': strict(body, ['requestId', 'title']); if (typeof body.title !== 'string' || !body.title.trim() || Buffer.byteLength(body.title) > 256 || /[\x00-\x1f\x7f]/.test(body.title)) break; return { kind: 'rename', title: body.title.trim() };
+    case 'team-mode': strict(body, ['requestId', 'enabled']); if (typeof body.enabled !== 'boolean') break; return { kind: 'teamMode', enabled: body.enabled };
     case 'model': strict(body, ['requestId', 'provider', 'model', 'reasoningEffort'], ['requestId', 'provider', 'model']); if (!identifier(body.provider) || !identifier(body.model) || (body.reasoningEffort !== undefined && !identifier(body.reasoningEffort))) break; return { kind: 'model', provider: body.provider, model: body.model, ...(body.reasoningEffort !== undefined ? { reasoningEffort: body.reasoningEffort as string } : {}) };
     case 'answers': strict(body, ['requestId', 'callId', 'answer', 'skip'], ['requestId', 'callId']); if (!identifier(body.callId)) break;
       if (body.skip === true && body.answer === undefined) return { kind: 'answer', callId: body.callId, skip: true };
