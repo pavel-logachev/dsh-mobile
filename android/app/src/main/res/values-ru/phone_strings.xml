@@ -47,6 +47,9 @@
     <string name="mobile_image_description">Картинка %1$d из %2$d, %3$s</string>
     <string name="mobile_media_retry">Загрузить картинку снова</string>
     <string name="mobile_file_open">Открыть файл</string>
+    <string name="mobile_file_generic">Файл</string>
+    <string name="mobile_file_link_unavailable">Локальные ссылки на файлы требуют обновлённый host.</string>
+    <string name="mobile_link_open_failed">Не удалось открыть ссылку.</string>
     <string name="mobile_file_unavailable">Файл больше недоступен на компьютере</string>
     <string name="mobile_viewer_share">Поделиться</string>
     <string name="mobile_viewer_save">Сохранить на телефон</string>

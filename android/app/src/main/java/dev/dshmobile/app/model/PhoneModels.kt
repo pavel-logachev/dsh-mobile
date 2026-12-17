@@ -34,6 +34,8 @@ object AttachmentRefsSerializer : kotlinx.serialization.KSerializer<List<Attachm
 @Serializable data class PresentedDeliverable(val id: String, val name: String, val description: String? = null)
 @Serializable data class DeliverableContent(val id: String, val name: String, val description: String? = null,
     val text: String, val lines: Int, val eof: Boolean = true, val bytes: Long? = null)
+/** A local text file followed from a chat link; the host returns only its basename and bounded content. */
+@Serializable data class LocalFileContent(val name: String, val text: String, val lines: Int, val eof: Boolean = true, val bytes: Long? = null)
 
 /** A new-chat model choice is optional, but when present must name a live model and its effort. */
 fun validNewChatModelSelection(catalog: ModelCatalog?, selection: ModelSelection?): Boolean {

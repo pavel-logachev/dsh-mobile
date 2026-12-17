@@ -295,6 +295,12 @@ internal class HostApi(val endpoint: HostEndpoint, private val token: String? = 
         val result = execute(request("sessions", sessionId, "deliverables", deliverableId).build(), SNAPSHOT_LIMIT)
         return decodeWire<dev.dshmobile.app.model.DeliverableContent>(result.checked()).checked(deliverableId)
     }
+    suspend fun localFile(sessionId: String, path: String): dev.dshmobile.app.model.LocalFileContent {
+        val base = request("sessions", sessionId, "local-file")
+        val url = base.build().url.newBuilder().addQueryParameter("path", path).build()
+        val result = execute(base.url(url).build(), SNAPSHOT_LIMIT)
+        return decodeWire<dev.dshmobile.app.model.LocalFileContent>(result.checked()).checked()
+    }
     suspend fun models(): dev.dshmobile.app.model.ModelCatalog {
         val result = execute(request("models").build(), SNAPSHOT_LIMIT)
         return withContext(Dispatchers.Default) {

@@ -537,6 +537,7 @@ test('Agent Teams and present files are readable without exposing host paths, an
   });
   assert.equal(adapter.phoneCapabilities().teamMode, true);
   assert.equal(adapter.phoneCapabilities().deliverables, true);
+  assert.equal(adapter.phoneCapabilities().localFiles, true);
   const snapshot = await adapter.snapshot(row.sessionId, signal);
   assert.equal(snapshot.teamMode, false);
   assert.deepEqual(snapshot.deliverables, [{ id: `${deliverableSeq}:0`, name: 'README.md', description: 'Synthetic delivered file' }]);
@@ -546,6 +547,11 @@ test('Agent Teams and present files are readable without exposing host paths, an
   assert.deepEqual({ id: content.id, name: content.name, text: content.text, lines: content.lines, eof: content.eof, bytes: content.bytes },
     { id: `${deliverableSeq}:0`, name: 'README.md', text: '# Synthetic heading\n\nBody', lines: 3, eof: true, bytes: 29 });
   await assert.rejects(adapter.deliverable(row.sessionId, '999:0', signal, 'w'), { code: 'not_found' });
+  const linked = await adapter.localFile(row.sessionId, 'C:/private/docs/My Guide.md', signal, 'w');
+  assert.equal(requestedPath, 'C:/private/docs/My Guide.md');
+  assert.deepEqual(linked, { name: 'My Guide.md', text: '# Synthetic heading\n\nBody', lines: 3, eof: true, bytes: 29 });
+  assert.equal(JSON.stringify(linked).includes('private'), false, 'a followed link returns only the basename, not the host directory');
+  await assert.rejects(adapter.localFile(row.sessionId, 'bad\npath', signal, 'w'), { code: 'invalid_request' });
   await adapter.mutateSession(row.sessionId, { kind: 'teamMode', enabled: true }, signal, 'w');
   assert.deepEqual(teamCalls, [true]);
 });

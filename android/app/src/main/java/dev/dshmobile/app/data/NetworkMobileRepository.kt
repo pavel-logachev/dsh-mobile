@@ -904,6 +904,12 @@ internal class NetworkMobileRepository(
         fileReads.acquire()
         try { return api().deliverable(sessionId, deliverableId) } finally { fileReads.release() }
     }
+    override suspend fun localFile(sessionId: String, path: String): dev.dshmobile.app.model.LocalFileContent {
+        if (state.value.capabilities?.localFiles != true || state.value.connection != ConnectionState.ONLINE ||
+            state.value.snapshot?.takeIf { it.session.id == sessionId } == null) throw MobileFailure("unsupported")
+        fileReads.acquire()
+        try { return api().localFile(sessionId, path) } finally { fileReads.release() }
+    }
     override suspend fun models(): dev.dshmobile.app.model.ModelCatalog {
         if (state.value.capabilities?.models != true) throw MobileFailure("unsupported")
         return api().models()

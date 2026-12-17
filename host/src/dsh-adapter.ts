@@ -3,7 +3,7 @@ import { derivePromptOutcomes, provenTerminal, restorePromptCheckpoint } from '.
 import type { PromptJournal, PromptLookup, OutcomeCheckpoint } from './prompt-outcomes.ts';
 import { createHash } from 'node:crypto';
 import { attachmentRefs, questionsOf, queueOf, record, validateAnswer, safeFileMime, UPLOAD_LIMIT, IMAGE_MIMES, projectStatistics } from './phone.ts';
-import type { PendingQuestion, SessionMutation, ModelCatalog, ModelSelection, PromptOptions, UploadedAttachment, AttachmentRef, ImageMime, PresentedDeliverable, DeliverableContent, SessionStatistics } from './phone.ts';
+import type { PendingQuestion, SessionMutation, ModelCatalog, ModelSelection, PromptOptions, UploadedAttachment, AttachmentRef, ImageMime, PresentedDeliverable, DeliverableContent, LocalFileContent, SessionStatistics } from './phone.ts';
 import type { QuestionBridge } from './question-bridge.ts';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
@@ -1162,7 +1162,7 @@ export class DshAdapter implements HostAdapter {
     const c = this.options.sessionController;
     const canChooseModel = (!!this.options.modelCatalog || !!c.modelCatalog) && !!c.selectModel;
     return { steer: true, queue: !!c.updateQueue, rename: !!c.rename, models: canChooseModel, createModelSelection: canChooseModel,
-      teamMode: !!this.options.agentTeams && !!c.resolveAgent, deliverables: !!this.options.workspaceFiles, statistics: true,
+      teamMode: !!this.options.agentTeams && !!c.resolveAgent, deliverables: !!this.options.workspaceFiles, localFiles: !!this.options.workspaceFiles, statistics: true,
       questions: !!this.options.questionBridge && !!this.options.answerContinued, questionSkip: !!this.options.questionBridge && !!this.options.answerContinued, fileDownload: !!this.options.attachments?.readFileStream, attachments: !!this.options.fileUploads && !!this.options.attachments && !!c.attachment };
   }
   async models(signal: AbortSignal): Promise<ModelCatalog> {
@@ -1376,6 +1376,34 @@ export class DshAdapter implements HostAdapter {
       if (Buffer.byteLength(result.text, 'utf8') > MAX_DELIVERABLE_TEXT_BYTES || !Number.isSafeInteger(result.lines) || result.lines < 0 || typeof result.eof !== 'boolean') throw new HostError('payload_too_large');
       await this.permitted(sessionId, active, expectedWorkspaceId); active.throwIfAborted(); this.checkCurrent(view, sessionId);
       return { ...visible, text: result.text, lines: result.lines, eof: result.eof,
+        ...(typeof result.bytes === 'number' && Number.isSafeInteger(result.bytes) && result.bytes >= 0 ? { bytes: result.bytes } : {}) };
+    } catch (error) {
+      if (error instanceof HostError) throw error;
+      active.throwIfAborted();
+      const code = object(error)?.code;
+      if (code === 'workspace-file/not-found' || code === 'workspace-file/not-regular-file') throw new HostError('not_found');
+      if (code === 'workspace-file/not-text') throw new HostError('unsupported_media_type');
+      if (code === 'workspace-file/too-large') throw new HostError('payload_too_large');
+      throw new HostError('unavailable');
+    }
+  }
+  /** Read a local text file selected from a settled chat link, with the same scope and text bounds as deliverables. */
+  async localFile(sessionId: string, path: string, signal: AbortSignal, expectedWorkspaceId: string): Promise<LocalFileContent> {
+    const active = this.signal(signal), files = this.options.workspaceFiles;
+    if (!files) throw new HostError('unavailable');
+    if (typeof path !== 'string' || !path || path.length > 4096 || /[\x00-\x1f\x7f]/.test(path)) throw new HostError('invalid_request');
+    const { view } = await this.permitted(sessionId, active, expectedWorkspaceId); active.throwIfAborted(); this.checkCurrent(view, sessionId);
+    try {
+      const scope = await files.scopeOf(sessionId, active); active.throwIfAborted();
+      if (!scope || scope.sessionId !== sessionId) throw new HostError('not_found');
+      const result = await files.read(scope, path, { offset: 1 }, active); active.throwIfAborted();
+      if (Buffer.byteLength(result.text, 'utf8') > MAX_DELIVERABLE_TEXT_BYTES || !Number.isSafeInteger(result.lines) || result.lines < 0 || typeof result.eof !== 'boolean') throw new HostError('payload_too_large');
+      await this.permitted(sessionId, active, expectedWorkspaceId); active.throwIfAborted(); this.checkCurrent(view, sessionId);
+      let name = path.split(/[\\/]/).filter(Boolean).at(-1) ?? 'file';
+      name = name.replace(/[\x00-\x1f\x7f]/g, '').trim() || 'file';
+      let bounded = '';
+      for (const char of name) { if (Buffer.byteLength(bounded + char) > 256) break; bounded += char; }
+      return { name: bounded || 'file', text: result.text, lines: result.lines, eof: result.eof,
         ...(typeof result.bytes === 'number' && Number.isSafeInteger(result.bytes) && result.bytes >= 0 ? { bytes: result.bytes } : {}) };
     } catch (error) {
       if (error instanceof HostError) throw error;

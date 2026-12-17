@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -23,6 +24,8 @@ import dev.dshmobile.app.model.*
 import dev.dshmobile.app.ui.MobileIcons
 import dev.dshmobile.app.ui.MobileViewModel
 import dev.dshmobile.app.ui.components.*
+import dev.dshmobile.app.ui.markdown.MarkdownLinkTarget
+import dev.dshmobile.app.ui.markdown.parseMarkdownLink
 import dev.dshmobile.app.ui.theme.ControlSize
 import dev.dshmobile.app.ui.theme.IconSize
 import dev.dshmobile.app.ui.theme.LocalMobileColors
@@ -61,6 +64,19 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
     val peakNow = rememberIsPeakNow()
     var viewer by remember(requestedSession) { mutableStateOf<Pair<List<AttachmentRef>, Int>?>(null) }
     var openDeliverable by remember(requestedSession) { mutableStateOf<PresentedDeliverable?>(null) }
+    var openLocalFile by remember(requestedSession) { mutableStateOf<MarkdownLinkTarget.LocalFile?>(null) }
+    val uriHandler = LocalUriHandler.current
+    val fileLinkUnavailable = stringResource(R.string.mobile_file_link_unavailable)
+    val linkOpenFailed = stringResource(R.string.mobile_link_open_failed)
+    val openLink: (String) -> Unit = { raw ->
+        when (val target = parseMarkdownLink(raw)) {
+            is MarkdownLinkTarget.External -> try { uriHandler.openUri(target.url) }
+            catch (_: Exception) { scope.launch { snackbars.showSnackbar(linkOpenFailed) } }
+            is MarkdownLinkTarget.LocalFile -> if (state.capabilities?.localFiles == true && state.connection == ConnectionState.ONLINE) { openDeliverable = null; openLocalFile = target }
+            else scope.launch { snackbars.showSnackbar(fileLinkUnavailable) }
+            MarkdownLinkTarget.Ignored -> Unit
+        }
+    }
     val imageCache = remember(model, requestedSession) { ImageMemoryCache { id -> model.loadImage(requireNotNull(requestedSession ?: state.snapshot?.session?.id), id) } }
     val questionHistory = remember(requestedSession) { mutableStateMapOf<String, PendingQuestion>() }
     LaunchedEffect(state.snapshot?.pendingQuestions, state.snapshot?.resolvedQuestions, state.answerDrafts, requestedSession) {
@@ -201,7 +217,7 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                 if (it.activity == "waiting" && !(state.capabilities?.questions == true && it.pendingQuestions.isNotEmpty())) Notice(stringResource(R.string.mobile_desktop_notice))
                 else if (it.notice != null) Notice(stringResource(R.string.mobile_partial_information))
                 if (it.activity !in listOf("idle", "running", "waiting")) Notice(stringResource(R.string.mobile_unknown_activity))
-                key(it.session.id) { ChatTimeline(it, state.pending, onCopy, Modifier.weight(1f), searchQuery = query, selectedMatch = selectedMatch, questionTarget = model.notificationQuestion,
+                key(it.session.id) { ChatTimeline(it, state.pending, onCopy, Modifier.weight(1f), searchQuery = query, selectedMatch = selectedMatch, questionTarget = model.notificationQuestion, onOpenLink = openLink,
                     questions = if (state.capabilities?.questions == true && questionHistory.isNotEmpty()) ({
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { questionHistory.values.forEach { question ->
                             val resolved = it.resolvedQuestions.orEmpty().find { r -> r.callId == question.callId }
@@ -241,7 +257,8 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
         val timestamp = snapshot?.messages?.firstOrNull { message -> message.attachments.any { a -> a.id == refs.firstOrNull()?.id } }?.createdAt
         ChatViewerOverlay(refs, index, imageCache, timestamp) { viewer = null }
     }
-    openDeliverable?.let { file -> snapshot?.session?.id?.let { sid -> DeliverableOverlay(sid, file, model) { openDeliverable = null } } }
+    openDeliverable?.let { file -> snapshot?.session?.id?.let { sid -> DeliverableOverlay(sid, file, model, onOpenLink = openLink) { openDeliverable = null } } }
+    openLocalFile?.let { link -> snapshot?.session?.id?.let { sid -> LocalFileOverlay(sid, link, model, onOpenLink = openLink) { openLocalFile = null } } }
     if (statsOpen) ChatStatsOverlay(snapshot?.statistics, peakNow) { statsOpen = false }
     if (rename && header != null) RenameDialog(header.title, model.phoneAction == "rename", model.phoneError != null && model.phoneErrorAction == "rename", { rename = false }) { title -> model.rename(title) { rename = false } }
     if (models) ModelSheet(model.modelCatalog, currentModel, model.modelsLoading, model.modelsFailed, model.phoneAction == "model", imagesNeeded,

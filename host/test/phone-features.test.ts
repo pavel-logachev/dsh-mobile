@@ -100,6 +100,25 @@ test('presented deliverables appear in snapshots and are downloadable only by vi
   assert.equal((await request('/sessions/chat/deliverables/1:0', read)).status, 503);
 });
 
+test('followed local-file links are read by the session reader and require the localFiles capability', async t => {
+  const { adapter, pair, request } = await setup(t);
+  adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, deliverables: true, localFiles: true, questions: false, attachments: false });
+  let reads = 0; let requested = '';
+  adapter.localFile = async (sessionId: string, path: string) => { reads++; requested = path; assert.equal(sessionId, 'chat');
+    return { name: 'My Guide.md', text: '# Synthetic\n\nLocal link body', lines: 3, eof: true, bytes: 29 }; };
+  const read = pair(false).deviceToken;
+  const path = 'C:/private/docs/My Guide.md';
+  const file = await request(`/sessions/chat/local-file?path=${encodeURIComponent(path)}`, read);
+  assert.equal(file.status, 200); assert.equal(requested, path);
+  assert.deepEqual(await file.json(), { name: 'My Guide.md', text: '# Synthetic\n\nLocal link body', lines: 3, eof: true, bytes: 29 });
+  assert.equal(reads, 1);
+  assert.equal((await request('/sessions/chat/local-file', read)).status, 400);
+  assert.equal((await request('/sessions/chat/local-file?path=bad%0Afile', read)).status, 400);
+  assert.equal((await request(`/sessions/chat/local-file?path=${'x'.repeat(4097)}`, read)).status, 400);
+  adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, deliverables: true, questions: false, attachments: false });
+  assert.equal((await request(`/sessions/chat/local-file?path=${encodeURIComponent(path)}`, read)).status, 503);
+});
+
 test('statistics projections are surfaced as bounded numeric groups and reject arbitrary fields', async t => {
   const { snapshot, pair, request } = await setup(t);
   snapshot.statistics = {

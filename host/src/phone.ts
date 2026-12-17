@@ -1,9 +1,11 @@
 import { HostError } from './errors.ts';
 
 export const HOST_VERSION = '1.0.0';
-export interface PhoneCapabilities { steer: boolean; queue: boolean; rename: boolean; models: boolean; createModelSelection?: boolean; teamMode?: boolean; deliverables?: boolean; statistics?: boolean; questions: boolean; questionSkip?: boolean; fileDownload?: boolean; attachments: boolean }
+export interface PhoneCapabilities { steer: boolean; queue: boolean; rename: boolean; models: boolean; createModelSelection?: boolean; teamMode?: boolean; deliverables?: boolean; localFiles?: boolean; statistics?: boolean; questions: boolean; questionSkip?: boolean; fileDownload?: boolean; attachments: boolean }
 export interface PresentedDeliverable { id: string; name: string; description?: string }
 export interface DeliverableContent extends PresentedDeliverable { text: string; lines: number; eof: boolean; bytes?: number }
+/** One followed local-file link: only the basename and bounded text cross the wire. */
+export interface LocalFileContent { name: string; text: string; lines: number; eof: boolean; bytes?: number }
 export interface SessionStatsProjection {
   turns: number; steps: number; llmMs: number; toolMs: number; ttftMs: number; ttftSteps: number; decodeMs: number; decodeTokens: number;
 }

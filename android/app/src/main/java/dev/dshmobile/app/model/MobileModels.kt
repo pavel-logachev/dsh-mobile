@@ -65,6 +65,7 @@ data class MobileCapabilities(
     val teamMode: Boolean = false,
     val deliverables: Boolean = false,
     val statistics: Boolean = false,
+    val localFiles: Boolean = false,
 )
 
 data class MobileState(

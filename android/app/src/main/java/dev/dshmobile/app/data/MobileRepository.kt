@@ -41,6 +41,7 @@ interface MobileRepository {
     suspend fun skipQuestion(callId: String) {}
     suspend fun file(sessionId: String, attachmentId: String): ByteArray = byteArrayOf()
     suspend fun deliverable(sessionId: String, deliverableId: String): dev.dshmobile.app.model.DeliverableContent = throw MobileFailure("unsupported")
+    suspend fun localFile(sessionId: String, path: String): dev.dshmobile.app.model.LocalFileContent = throw MobileFailure("unsupported")
     suspend fun models(): dev.dshmobile.app.model.ModelCatalog = dev.dshmobile.app.model.ModelCatalog(emptyList())
     suspend fun upload(sessionId: String, attachment: dev.dshmobile.app.model.DraftAttachment, open: () -> java.io.InputStream, progress: (Int) -> Unit): dev.dshmobile.app.model.DraftAttachment = attachment
     suspend fun image(sessionId: String, attachmentId: String): ByteArray = byteArrayOf()

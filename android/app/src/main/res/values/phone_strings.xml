@@ -47,6 +47,9 @@
     <string name="mobile_image_description">Image %1$d of %2$d, %3$s</string>
     <string name="mobile_media_retry">Load image again</string>
     <string name="mobile_file_open">Open file</string>
+    <string name="mobile_file_generic">File</string>
+    <string name="mobile_file_link_unavailable">Local file links need an updated host.</string>
+    <string name="mobile_link_open_failed">Couldn’t open the link.</string>
     <string name="mobile_file_unavailable">The file is no longer available on the computer</string>
     <string name="mobile_viewer_share">Share</string>
     <string name="mobile_viewer_save">Save to phone</string>

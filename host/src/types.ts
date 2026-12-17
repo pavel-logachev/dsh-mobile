@@ -1,4 +1,4 @@
-import type { SessionModel, ResolvedQuestion, AttachmentRef, PendingQuestion, QueueItem, PhoneCapabilities, ModelCatalog, ModelSelection, SessionMutation, PromptOptions, UploadedAttachment, PresentedDeliverable, DeliverableContent, SessionStatistics } from './phone.ts';
+import type { SessionModel, ResolvedQuestion, AttachmentRef, PendingQuestion, QueueItem, PhoneCapabilities, ModelCatalog, ModelSelection, SessionMutation, PromptOptions, UploadedAttachment, PresentedDeliverable, DeliverableContent, LocalFileContent, SessionStatistics } from './phone.ts';
 export interface WorkspaceConfig { id: string; name: string; path: string }
 export interface Preset { id: string; name: string }
 export interface HostSession {
@@ -51,6 +51,7 @@ export interface HostAdapter {
   upload?(sessionId: string, input: { data: AsyncIterable<Uint8Array>; size: number; mime: string; name: string; reservation?: FileUploadReservation }, signal: AbortSignal, expectedWorkspaceId: string): Promise<UploadedAttachment>;
   file?(sessionId: string, attachmentId: string, signal: AbortSignal, expectedWorkspaceId: string): Promise<{ data: Uint8Array; ref: AttachmentRef }>;
   deliverable?(sessionId: string, deliverableId: string, signal: AbortSignal, expectedWorkspaceId: string): Promise<DeliverableContent>;
+  localFile?(sessionId: string, path: string, signal: AbortSignal, expectedWorkspaceId: string): Promise<LocalFileContent>;
   image?(sessionId: string, attachmentId: string, signal: AbortSignal, expectedWorkspaceId: string): Promise<{ data: Uint8Array; ref: AttachmentRef }>;
   prompt(sessionId: string, text: string, requestId: string, signal: AbortSignal, expectedWorkspaceId: string, options?: PromptOptions): Promise<void>;
   /** Conservative observed-cursor guard; upstream cancellation remains session-wide at admission. */

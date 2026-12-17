@@ -539,12 +539,14 @@ export async function createHostServer(options: HostServerOptions): Promise<Mobi
     // Worst-case %HH session/key/UUID encoding + the existing 2048-byte allowance
     // for fixed path, since/waitSeconds and query syntax = 7200 raw characters.
     const outcomeUrl = req.method === 'GET' && /^\/v1\/sessions\/[^/]+\/prompt-outcomes$/.test(req.url.split('?')[0]!);
-    const urlLimit = outcomeUrl ? 3 * 256 + 32 * (1 + 3 * 'requestId'.length + 1 + 3 * 36) + 2048 : 2048;
+    const localFileUrl = req.method === 'GET' && /^\/v1\/sessions\/[^/]+\/local-file(?:\?|$)/.test(req.url);
+    const urlLimit = outcomeUrl ? 3 * 256 + 32 * (1 + 3 * 'requestId'.length + 1 + 3 * 36) + 2048 : localFileUrl ? 3 * 4096 + 2048 : 2048;
     if (req.url.length > urlLimit) throw new HostError('invalid_request');
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname + url.search !== req.url) throw new HostError('invalid_request');
     const outcomesRoute = req.method === 'GET' && /^\/v1\/sessions\/[^/]+\/prompt-outcomes$/.test(url.pathname);
-    const allowedQuery = req.method === 'GET' ? outcomesRoute ? ['requestId', 'since', 'waitSeconds'] : url.pathname === '/v1/sessions' ? ['workspaceId', 'limit', 'cursor'] : [] : [];
+    const localFileRoute = req.method === 'GET' && /^\/v1\/sessions\/[^/]+\/local-file$/.test(url.pathname);
+    const allowedQuery = req.method === 'GET' ? outcomesRoute ? ['requestId', 'since', 'waitSeconds'] : localFileRoute ? ['path'] : url.pathname === '/v1/sessions' ? ['workspaceId', 'limit', 'cursor'] : [] : [];
     for (const key of url.searchParams.keys()) if (!allowedQuery.includes(key) || (!(outcomesRoute && key === 'requestId') && url.searchParams.getAll(key).length !== 1)) throw new HostError('invalid_request');
     const segments = url.pathname.split('/').slice(2).map(segment => {
       try {
@@ -771,6 +773,21 @@ export async function createHostServer(options: HostServerOptions): Promise<Mobi
         const value = await adapter.deliverable(session.id, segments[3]!, signal, session.workspaceId); assertOpen(res, signal);
         await checkScope(device.deviceId, session.workspaceId, false, true); assertOpen(res, signal);
         if (value.id !== reference.id || value.name !== reference.name || typeof value.text !== 'string' || !Number.isSafeInteger(value.lines) || value.lines < 0 || typeof value.eof !== 'boolean') throw new HostError('unavailable');
+        sendJson(res, 200, value); return;
+      } finally { activeFileReads--; }
+    }
+    if (req.method === 'GET' && segments[0] === 'sessions' && segments.length === 3 && segments[2] === 'local-file') {
+      if (!adapter.localFile || !adapter.phoneCapabilities?.().localFiles) throw new HostError('unavailable');
+      if (activeFileReads >= 2) throw new HostError('rate_limited');
+      limits.take(`local-file:${device.deviceId}`, 30); activeFileReads++;
+      try {
+        const path = url.searchParams.get('path');
+        if (!path || path.length > 4096 || /[\x00-\x1f\x7f]/.test(path)) throw new HostError('invalid_request');
+        const visible = await snapshotForDevice(await sessionSnapshot(segments[1]!, device.deviceId, signal), device.deviceId, segments[1]!); assertOpen(res, signal);
+        const session = visible.session;
+        const value = await adapter.localFile(session.id, path, signal, session.workspaceId); assertOpen(res, signal);
+        await checkScope(device.deviceId, session.workspaceId, false, true); assertOpen(res, signal);
+        if (typeof value.name !== 'string' || !value.name || Buffer.byteLength(value.name) > 256 || /[\x00-\x1f\x7f]/.test(value.name) || typeof value.text !== 'string' || !Number.isSafeInteger(value.lines) || value.lines < 0 || typeof value.eof !== 'boolean') throw new HostError('unavailable');
         sendJson(res, 200, value); return;
       } finally { activeFileReads--; }
     }

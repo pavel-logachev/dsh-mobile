@@ -79,6 +79,7 @@ class MobileViewModel @JvmOverloads constructor(application: Application,
     suspend fun loadImage(session: String, id: String) = repository.image(session, id)
     suspend fun loadFile(session: String, id: String) = repository.file(session, id)
     suspend fun loadDeliverable(session: String, id: String) = repository.deliverable(session, id)
+    suspend fun loadLocalFile(session: String, path: String) = repository.localFile(session, path)
 
     // Memory-only: invitation secrets never enter SavedState, logs, or Compose saveable state.
     private val pairingInput = PairingInput(viewModelScope, repository::pair)

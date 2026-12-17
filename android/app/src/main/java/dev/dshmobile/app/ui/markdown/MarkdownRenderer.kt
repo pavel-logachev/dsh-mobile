@@ -30,7 +30,8 @@ import kotlinx.coroutines.withContext
 private const val SYNC_PARSE_LIMIT = 8_192
 
 @Composable
-internal fun MarkdownContent(text: String, onCopy: (String) -> Unit, modifier: Modifier = Modifier, selectable: Boolean = true) {
+internal fun MarkdownContent(text: String, onCopy: (String) -> Unit, modifier: Modifier = Modifier, selectable: Boolean = true,
+    onOpenLink: ((String) -> Unit)? = null) {
     // Short messages parse synchronously (the parser is linear), so the first frame is never empty.
     // Long messages show the last completed result, or plain selectable text on first composition,
     // while a background parse runs; streaming updates cancel obsolete background parses.
@@ -49,25 +50,25 @@ internal fun MarkdownContent(text: String, onCopy: (String) -> Unit, modifier: M
         document.blocks.forEach { block ->
             when (block) {
                 is MarkdownBlock.Heading -> OptionalSelection(selectable) {
-                    Text(inlineText(block.text), modifier = Modifier.padding(top = 8.dp).semantics { heading() }, style = when (block.level) {
+                    Text(inlineText(block.text, onOpenLink), modifier = Modifier.padding(top = 8.dp).semantics { heading() }, style = when (block.level) {
                         1 -> MaterialTheme.typography.headlineSmall
                         2 -> MaterialTheme.typography.titleLarge
                         else -> MaterialTheme.typography.titleMedium
                     })
                 }
-                is MarkdownBlock.Paragraph -> OptionalSelection(selectable) { Text(inlineText(block.text), style = MaterialTheme.typography.bodyLarge) }
+                is MarkdownBlock.Paragraph -> OptionalSelection(selectable) { Text(inlineText(block.text, onOpenLink), style = MaterialTheme.typography.bodyLarge) }
                 is MarkdownBlock.ListEntry -> Row(Modifier.padding(start = if (block.depth == 1) 20.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(block.marker, Modifier.widthIn(min = 16.dp), style = MaterialTheme.typography.bodyLarge)
-                    OptionalSelection(selectable, Modifier.weight(1f)) { Text(inlineText(block.text), style = MaterialTheme.typography.bodyLarge) }
+                    OptionalSelection(selectable, Modifier.weight(1f)) { Text(inlineText(block.text, onOpenLink), style = MaterialTheme.typography.bodyLarge) }
                 }
                 is MarkdownBlock.Quote -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.width(2.5.dp).fillMaxHeight().clip(CircleShape).background(MaterialTheme.colorScheme.outline))
-                    OptionalSelection(selectable, Modifier.weight(1f).padding(vertical = 2.dp)) { Text(inlineText(block.text), style = MaterialTheme.typography.bodyLarge,
+                    OptionalSelection(selectable, Modifier.weight(1f).padding(vertical = 2.dp)) { Text(inlineText(block.text, onOpenLink), style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = FontStyle.Italic) }
                 }
                 MarkdownBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 is MarkdownBlock.Code -> CodeBlock(block, onCopy, selectable)
-                is MarkdownBlock.Table -> MarkdownTable(block, selectable)
+                is MarkdownBlock.Table -> MarkdownTable(block, selectable, onOpenLink)
             }
         }
         if (document.truncated) Text(stringResource(R.string.mobile_markdown_limit), style = MaterialTheme.typography.bodySmall,
@@ -76,21 +77,29 @@ internal fun MarkdownContent(text: String, onCopy: (String) -> Unit, modifier: M
 }
 
 @Composable
-private fun inlineText(text: String): AnnotatedString {
+private fun inlineText(text: String, onOpenLink: ((String) -> Unit)? = null): AnnotatedString {
     val spans = remember(text) { parseInline(text) }
     val colors = MaterialTheme.colorScheme
-    return remember(spans, colors) {
+    val opener = rememberUpdatedState(onOpenLink)
+    return remember(spans, colors, onOpenLink != null) {
         buildAnnotatedString {
-            spans.forEach { span ->
-                withStyle(SpanStyle(
+            spans.forEachIndexed { index, span ->
+                val spanStyle = SpanStyle(
                     fontWeight = if (span.bold) FontWeight.Bold else null,
                     fontStyle = if (span.italic) FontStyle.Italic else null,
                     fontFamily = if (span.code) MonoFamily else null,
                     background = if (span.code) colors.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Unspecified,
                     color = when { span.link != null -> colors.onSurface; span.code -> colors.onSurface; else -> androidx.compose.ui.graphics.Color.Unspecified },
-                    textDecoration = if (span.link != null) TextDecoration.Underline else null)) {
-                    // A URL annotation is intentionally absent: links are styled, selectable, never opened.
-                    append(span.text)
+                    textDecoration = if (span.link != null) TextDecoration.Underline else null)
+                val link = span.link
+                if (link != null && opener.value != null) {
+                    withLink(LinkAnnotation.Clickable(
+                        tag = "md-link:$index:$link",
+                        styles = TextLinkStyles(style = spanStyle),
+                        linkInteractionListener = { opener.value?.invoke(link) },
+                    )) { append(span.text) }
+                } else {
+                    withStyle(spanStyle) { append(span.text) }
                 }
             }
         }
@@ -123,7 +132,7 @@ private fun CodeBlock(block: MarkdownBlock.Code, onCopy: (String) -> Unit, selec
 }
 
 @Composable
-private fun MarkdownTable(block: MarkdownBlock.Table, selectable: Boolean) {
+private fun MarkdownTable(block: MarkdownBlock.Table, selectable: Boolean, onOpenLink: ((String) -> Unit)?) {
     val widths = remember(block) { block.header.indices.map { column ->
         val chars = (listOf(block.header) + block.rows).maxOf { it.getOrNull(column).orEmpty().length }
         (chars.coerceIn(10, 32) * 8 + 24).dp
@@ -135,7 +144,7 @@ private fun MarkdownTable(block: MarkdownBlock.Table, selectable: Boolean) {
                 (listOf(block.header) + block.rows).forEachIndexed { rowIndex, row ->
                     Row(Modifier.background(if (rowIndex == 0) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer)) {
                         row.forEachIndexed { column, cell ->
-                            Text(cell, Modifier.width(widths[column]).padding(12.dp), style = MaterialTheme.typography.bodyMedium, fontFamily = MonoFamily,
+                            Text(inlineText(cell, onOpenLink), Modifier.width(widths[column]).padding(12.dp), style = MaterialTheme.typography.bodyMedium, fontFamily = MonoFamily,
                                 fontWeight = if (rowIndex == 0) FontWeight.Medium else FontWeight.Normal)
                         }
                     }

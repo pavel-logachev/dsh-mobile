@@ -3,6 +3,7 @@ package dev.dshmobile.app.data
 import dev.dshmobile.app.model.AttachmentRef
 import dev.dshmobile.app.model.CostRate
 import dev.dshmobile.app.model.DeliverableContent
+import dev.dshmobile.app.model.LocalFileContent
 import dev.dshmobile.app.model.PhoneRules
 import dev.dshmobile.app.model.PresentedDeliverable
 import dev.dshmobile.app.model.SessionStatistics
@@ -68,6 +69,11 @@ internal fun validDeliverable(item: PresentedDeliverable): Boolean = validDelive
     (item.description?.toByteArray()?.size ?: 0) <= 2048 && item.description?.contains('\u0000') != true
 internal fun DeliverableContent.checked(expectedId: String): DeliverableContent {
     if (id != expectedId || !validDeliverable(PresentedDeliverable(id, name, description)) || lines < 0 ||
+        text.toByteArray(Charsets.UTF_8).size > 1_100_000 || text.contains('\u0000') || (bytes != null && bytes < 0)) throw MobileFailure("invalid_response")
+    return this
+}
+internal fun LocalFileContent.checked(): LocalFileContent {
+    if (name.isBlank() || name.toByteArray(Charsets.UTF_8).size > 256 || name.any { it.isISOControl() } || lines < 0 ||
         text.toByteArray(Charsets.UTF_8).size > 1_100_000 || text.contains('\u0000') || (bytes != null && bytes < 0)) throw MobileFailure("invalid_response")
     return this
 }

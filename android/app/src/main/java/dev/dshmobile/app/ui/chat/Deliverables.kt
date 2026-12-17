@@ -30,12 +30,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.dshmobile.app.R
 import dev.dshmobile.app.model.DeliverableContent
+import dev.dshmobile.app.model.LocalFileContent
 import dev.dshmobile.app.model.PresentedDeliverable
 import dev.dshmobile.app.ui.MobileIcons
 import dev.dshmobile.app.ui.MobileViewModel
 import dev.dshmobile.app.ui.markdown.DarkCodePalette
 import dev.dshmobile.app.ui.markdown.LightCodePalette
 import dev.dshmobile.app.ui.markdown.MarkdownContent
+import dev.dshmobile.app.ui.markdown.MarkdownLinkTarget
 import dev.dshmobile.app.ui.markdown.highlightCode
 import dev.dshmobile.app.ui.theme.IconSize
 import dev.dshmobile.app.ui.theme.MonoFamily
@@ -98,7 +100,8 @@ private fun fileKindLabel(name: String): String = stringResource(when {
 })
 
 @Composable
-internal fun DeliverableOverlay(sessionId: String, deliverable: PresentedDeliverable, model: MobileViewModel, onClose: () -> Unit) {
+internal fun DeliverableOverlay(sessionId: String, deliverable: PresentedDeliverable, model: MobileViewModel,
+    onOpenLink: ((String) -> Unit)? = null, onClose: () -> Unit) {
     var content by remember(deliverable.id) { mutableStateOf<DeliverableContent?>(null) }
     var failed by remember(deliverable.id) { mutableStateOf(false) }
     var retry by remember(deliverable.id) { mutableIntStateOf(0) }
@@ -112,7 +115,7 @@ internal fun DeliverableOverlay(sessionId: String, deliverable: PresentedDeliver
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             val value = content
-            if (value != null) DeliverableViewerContent(value, onClose)
+            if (value != null) DeliverableViewerContent(value, onOpenLink, onClose)
             else Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClose, modifier = Modifier.testTag("deliverable_close")) { Icon(MobileIcons.ChevronLeft, stringResource(R.string.mobile_back)) }
@@ -129,8 +132,45 @@ internal fun DeliverableOverlay(sessionId: String, deliverable: PresentedDeliver
     }
 }
 
+/** Reader for a local file followed from a settled Markdown link; content stays bounded by the host. */
 @Composable
-internal fun DeliverableViewerContent(content: DeliverableContent, onClose: () -> Unit) {
+internal fun LocalFileOverlay(sessionId: String, link: MarkdownLinkTarget.LocalFile, model: MobileViewModel,
+    onOpenLink: ((String) -> Unit)? = null, onClose: () -> Unit) {
+    var content by remember(sessionId, link.path) { mutableStateOf<LocalFileContent?>(null) }
+    var failed by remember(sessionId, link.path) { mutableStateOf(false) }
+    var retry by remember(sessionId, link.path) { mutableIntStateOf(0) }
+    LaunchedEffect(sessionId, link.path, retry) {
+        content = null; failed = false
+        try { content = model.loadLocalFile(sessionId, link.path) }
+        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { failed = true }
+    }
+    BackHandler(onBack = onClose)
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            val value = content
+            if (value != null) DeliverableViewerContent(DeliverableContent(
+                id = "local:${link.path}", name = value.name, text = value.text, lines = value.lines, eof = value.eof, bytes = value.bytes,
+            ), onOpenLink, onClose)
+            else Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onClose, modifier = Modifier.testTag("deliverable_close")) { Icon(MobileIcons.ChevronLeft, stringResource(R.string.mobile_back)) }
+                    Text(link.path.substringAfterLast('/').substringAfterLast('\\').ifBlank { stringResource(R.string.mobile_file_generic) },
+                        Modifier.weight(1f).padding(end = 16.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (failed) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(stringResource(R.string.mobile_file_viewer_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = { retry++ }, modifier = Modifier.testTag("deliverable_retry")) { Text(stringResource(R.string.mobile_retry_generic)) }
+                    } else CircularProgressIndicator()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DeliverableViewerContent(content: DeliverableContent, onOpenLink: ((String) -> Unit)? = null, onClose: () -> Unit) {
     val markdown = isMarkdownFile(content.name)
     var showMarkdown by remember(content.id) { mutableStateOf(markdown) }
     val clipboard = LocalClipboard.current
@@ -157,7 +197,7 @@ internal fun DeliverableViewerContent(content: DeliverableContent, onClose: () -
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (markdown && showMarkdown) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)
             .testTag("file_viewer_markdown_body")) {
-            MarkdownContent(content.text, onCopy)
+            MarkdownContent(content.text, onCopy, onOpenLink = onOpenLink)
         } else CodeFileContent(content.text, content.name, Modifier.fillMaxSize().weight(1f))
     }
 }

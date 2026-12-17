@@ -25,7 +25,17 @@ class PhoneProtocolTest {
         assertFalse(caps.capabilities.rename); assertFalse(caps.capabilities.models)
         assertFalse(caps.capabilities.teamMode); assertFalse(caps.capabilities.deliverables)
         assertFalse(caps.capabilities.statistics)
+        assertFalse(caps.capabilities.localFiles)
         assertNull(caps.hostVersion)
+    }
+    @Test fun `local file content is decoded only with bounded safe fields`() {
+        val value = decodeWire<LocalFileContent>("""{"name":"README.md","text":"# Synthetic","lines":1,"eof":true,"bytes":11}""").checked()
+        assertEquals("README.md", value.name)
+        assertEquals("# Synthetic", value.text)
+        assertFalse(runCatching { value.copy(lines = -1).checked() }.isSuccess)
+        assertFalse(runCatching { value.copy(name = "bad\nname").checked() }.isSuccess)
+        val caps = decodeWire<CapabilitiesResponse>("""{"protocolVersion":1,"hostName":"Synthetic","upstreamVersion":"new","capabilities":{"sessions":true,"textPrompt":true,"cancel":true,"liveSnapshots":true,"attachments":false,"questions":false,"approvals":false,"push":false,"localFiles":true}}""")
+        assertTrue(caps.capabilities.localFiles)
     }
     @Test fun `statistics snapshot keeps validated projections and drops invalid numeric groups`() {
         val json = """{"session":{"id":"chat","title":"Synthetic","workspaceId":"w","updatedAt":1,"running":false,"canExecute":true},"messages":[],"cursor":1,"hasMore":false,"activity":"idle","statistics":{"sessionStats":{"turns":3,"steps":301,"llmMs":1433000,"toolMs":3259000,"ttftMs":1800,"ttftSteps":1,"decodeMs":100000,"decodeTokens":29800},"tokenUsage":{"uncachedInputTokens":1330764,"cacheReadTokens":160899840,"cacheWriteTokens":0,"outputTokens":269587},"contextPressure":{"pressureTokens":95000,"projectedTokens":115000,"contextWindow":166000},"sessionCost":{"usd":0.844,"peakUsd":0,"offPeakUsd":0.844,"unpricedTokens":0,"uncachedInputUsd":0.2,"cacheReadUsd":0.483,"cacheWriteUsd":0,"outputUsd":0.162,"model":"deepseek-flash","rates":{"cacheHit":{"peak":0.006,"offPeak":0.003},"cacheMiss":{"peak":0.3,"offPeak":0.15},"output":{"peak":1.2,"offPeak":0.6}}}}}"""
