@@ -760,7 +760,12 @@ internal class NetworkMobileRepository(
             persist(stored.copy(drafts = drafts, notSentSessions = if (text.isEmpty()) stored.notSentSessions - sessionId else stored.notSentSessions))
         }
     }
-    override suspend fun createSession(workspaceId: String, presetId: String?, requestId: String) = action {
+    override suspend fun createSession(workspaceId: String, presetId: String?, requestId: String) =
+        createSessionWithSelection(workspaceId, presetId, requestId, null)
+    override suspend fun createSessionWithSelection(workspaceId: String, presetId: String?, requestId: String,
+        selection: dev.dshmobile.app.model.ModelSelection?) = createSessionWithOptions(workspaceId, presetId, requestId, selection, null)
+    override suspend fun createSessionWithOptions(workspaceId: String, presetId: String?, requestId: String,
+        selection: dev.dshmobile.app.model.ModelSelection?, teamMode: Boolean?) = action {
         restoreLocked(); online()
         observingSession = true
         mutableState.value = state.value.copy(observingSession = true)
@@ -768,7 +773,13 @@ internal class NetworkMobileRepository(
         if (state.value.workspaces.none { it.id == workspaceId && it.canExecute } ||
             (presetId != null && state.value.presets.none { it.id == presetId })) throw MobileFailure("invalid_selection")
         if (!validRequestId(requestId)) throw MobileFailure("invalid_selection")
-        dispatch(StoredCommand(requestId, "create", workspaceId = workspaceId, presetId = presetId))
+        if (selection != null) {
+            if (state.value.capabilities?.createModelSelection != true) throw MobileFailure("unsupported")
+            if (!validId(selection.provider) || !validId(selection.model) ||
+                (selection.reasoningEffort != null && !validId(selection.reasoningEffort))) throw MobileFailure("invalid_selection")
+        }
+        if (teamMode != null && state.value.capabilities?.teamMode != true) throw MobileFailure("unsupported")
+        dispatch(StoredCommand(requestId, "create", workspaceId = workspaceId, presetId = presetId, selection = selection, teamMode = teamMode))
     }
     override suspend fun markSendNotSent(sessionId: String, text: String) = action {
         restoreLocked()
@@ -850,7 +861,7 @@ internal class NetworkMobileRepository(
             restoreLocked(); online()
             if (origin == null || stored.selectedSessionId != origin || !dev.dshmobile.app.model.PhoneRules.canMutate(state.value)) throw MobileFailure("invalid_selection")
             val caps = state.value.capabilities
-            val available = when (capability) { "queue" -> caps?.queue; "rename" -> caps?.rename; "model" -> caps?.models; "answer" -> caps?.questions; else -> false }
+            val available = when (capability) { "queue" -> caps?.queue; "rename" -> caps?.rename; "model" -> caps?.models; "teamMode" -> caps?.teamMode; "answer" -> caps?.questions; else -> false }
             if (available != true) throw MobileFailure("unsupported")
             dispatch(build(requireNotNull(state.value.snapshot)))
         }
@@ -868,6 +879,10 @@ internal class NetworkMobileRepository(
         if (!validId(selection.provider) || !validId(selection.model)) throw MobileFailure("invalid_selection")
         StoredCommand(UUID.randomUUID().toString(), "model", sessionId = snapshot.session.id, selection = selection)
     }
+    override suspend fun setTeamMode(enabled: Boolean) = phoneCommand("teamMode") { snapshot ->
+        if (snapshot.teamMode == null || snapshot.teamMode == enabled) throw MobileFailure("invalid_selection")
+        StoredCommand(UUID.randomUUID().toString(), "teamMode", sessionId = snapshot.session.id, teamMode = enabled)
+    }
     override suspend fun answer(callId: String, answer: dev.dshmobile.app.model.QuestionAnswer) = phoneCommand("answer") { snapshot ->
         val question = snapshot.pendingQuestions.singleOrNull { it.callId == callId && it.state in setOf("open", "continued") } ?: throw MobileFailure("question_expired")
         if (!dev.dshmobile.app.model.PhoneRules.validAnswer(question, answer, state.value.capabilities?.questionSkip == true)) throw MobileFailure("invalid_selection")
@@ -882,6 +897,18 @@ internal class NetworkMobileRepository(
         if (state.value.capabilities?.fileDownload != true || state.value.snapshot?.takeIf { it.session.id == sessionId }?.messages?.none { m -> m.attachments.any { it.id == attachmentId } } != false) throw MobileFailure("unsupported")
         fileReads.acquire()
         try { return api().file(sessionId, attachmentId) } finally { fileReads.release() }
+    }
+    override suspend fun deliverable(sessionId: String, deliverableId: String): dev.dshmobile.app.model.DeliverableContent {
+        if (state.value.capabilities?.deliverables != true || state.value.connection != ConnectionState.ONLINE ||
+            state.value.snapshot?.takeIf { it.session.id == sessionId }?.deliverables?.none { it.id == deliverableId } != false) throw MobileFailure("unsupported")
+        fileReads.acquire()
+        try { return api().deliverable(sessionId, deliverableId) } finally { fileReads.release() }
+    }
+    override suspend fun localFile(sessionId: String, path: String): dev.dshmobile.app.model.LocalFileContent {
+        if (state.value.capabilities?.localFiles != true || state.value.connection != ConnectionState.ONLINE ||
+            state.value.snapshot?.takeIf { it.session.id == sessionId } == null) throw MobileFailure("unsupported")
+        fileReads.acquire()
+        try { return api().localFile(sessionId, path) } finally { fileReads.release() }
     }
     override suspend fun models(): dev.dshmobile.app.model.ModelCatalog {
         if (state.value.capabilities?.models != true) throw MobileFailure("unsupported")
@@ -1078,7 +1105,7 @@ internal class NetworkMobileRepository(
                         attachmentDrafts = withoutConfirmedAttachments(command)))
                     command.sessionId?.let { if (liveDrafts[it]?.text == command.text) liveDrafts.remove(it) }
                     mutableState.value = state.value.copy(draft = draftFor(stored.selectedSessionId), error = null)
-                } else if (command.kind in setOf("queue", "rename", "model", "answer")) {
+                } else if (command.kind in setOf("queue", "rename", "model", "teamMode", "answer")) {
                     val answeredKey = if (command.kind == "answer") dev.dshmobile.app.model.questionDraftKey(requireNotNull(command.sessionId), requireNotNull(command.callId)) else null
                     persist(stored.copy(pending = null, answerDrafts = if (answeredKey != null) stored.answerDrafts - answeredKey else stored.answerDrafts))
                     mutableState.value = state.value.copy(error = null)
@@ -1434,7 +1461,7 @@ internal class NetworkMobileRepository(
     private companion object { const val MAX_LOCAL_PROMPTS = 32 }
 
     private fun validateStoredCommand(command: StoredCommand) {
-        if (!validRequestId(command.requestId) || command.kind !in setOf("send", "create", "cancel", "queue", "rename", "model", "answer") ||
+        if (!validRequestId(command.requestId) || command.kind !in setOf("send", "create", "cancel", "queue", "rename", "model", "teamMode", "answer") ||
             command.status !in setOf("sending", "pending", "accepted", "queued", "unconfirmed", "uncertain") ||
             command.acceptedAt?.let { it < 0 } == true || command.idleSnapshots !in 0..2 ||
             (command.sessionId != null && !validId(command.sessionId)) || command.text.orEmpty().toByteArray().size > 32 * 1024 ||
@@ -1443,8 +1470,10 @@ internal class NetworkMobileRepository(
             (command.kind == "queue" && (command.sessionId == null || !validId(command.itemId.orEmpty()) || command.action !in setOf("steer", "remove"))) ||
             (command.kind == "rename" && (command.sessionId == null || !dev.dshmobile.app.model.PhoneRules.validTitle(command.title.orEmpty()))) ||
             (command.kind == "model" && (command.sessionId == null || command.selection == null || !validId(command.selection.provider) || !validId(command.selection.model))) ||
+            (command.kind == "teamMode" && (command.sessionId == null || command.teamMode == null)) ||
             (command.kind == "answer" && (command.sessionId == null || !validId(command.callId.orEmpty()) || (command.skip == (command.answer != null)))) ||
             (command.kind == "cancel" && (command.sessionId == null || command.expectedCursor == null || command.expectedCursor < -1)) ||
-            (command.kind == "create" && (command.workspaceId == null || !validId(command.workspaceId)))) throw MobileFailure("storage_failed")
+            (command.kind == "create" && (command.workspaceId == null || !validId(command.workspaceId) ||
+                command.selection?.let { !validId(it.provider) || !validId(it.model) || (it.reasoningEffort != null && !validId(it.reasoningEffort)) } == true))) throw MobileFailure("storage_failed")
     }
 }

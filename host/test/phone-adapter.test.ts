@@ -78,16 +78,16 @@ test('installed FileUploads seeds empty and legacy receipt budgets through its r
   });
 });
 
-async function setup(t: any, hooks: { questionBridge?: QuestionBridge; pollIntervalMs?: number; beforeFollow?: () => Promise<void>; events?: import('../src/dsh-adapter.ts').DshAdapterOptions['events']; fileUploads?: import('../src/dsh-adapter.ts').DshAdapterOptions['fileUploads']; resolveAgent?: () => Promise<{ agent: unknown }>; attachments?: import('../src/dsh-adapter.ts').DshAdapterOptions['attachments'] } = {}) {
+async function setup(t: any, hooks: { questionBridge?: QuestionBridge; pollIntervalMs?: number; beforeFollow?: () => Promise<void>; events?: import('../src/dsh-adapter.ts').DshAdapterOptions['events']; fileUploads?: import('../src/dsh-adapter.ts').DshAdapterOptions['fileUploads']; resolveAgent?: () => Promise<{ agent: unknown }>; attachments?: import('../src/dsh-adapter.ts').DshAdapterOptions['attachments']; agentTeams?: import('../src/dsh-adapter.ts').DshAdapterOptions['agentTeams']; workspaceFiles?: import('../src/dsh-adapter.ts').DshAdapterOptions['workspaceFiles']; transformFrame?: (frame: any) => void } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'phone-adapter-'))); await mkdir(join(root, 'w'));
-  const frame: any = structuredClone(opening); frame.header.cwd = join(root, 'w');
+  const frame: any = structuredClone(opening); frame.header.cwd = join(root, 'w'); hooks.transformFrame?.(frame);
   const row = { ...structuredClone(summary), cwd: frame.header.cwd, running: true };
   const calls: any[] = [];
   const controller = { async list() { return { items: [row] }; }, async *follow(_r: any, signal: AbortSignal) { try { await hooks.beforeFollow?.(); yield structuredClone(frame); } finally { assert.ok(signal.aborted); } }, async page() { return {}; }, async projections() { return frame.projections; }, async create() { return { sessionId: row.sessionId }; }, async prompt(r: any) { calls.push(r); }, cancel() {}, async rename(r: any) { calls.push(r); }, async updateQueue(r: any) { calls.push(r); }, async selectModel(r: any) { calls.push(r); }, async modelCatalog() { return { default: { provider: 'p', model: 'm' }, groups: [{ id: 'p', models: [{ id: 'm', name: 'Synthetic model' }] }] }; }, async attachment(r: any) { calls.push(r); return { attachment: { attachmentId: 'image', mediaType: 'image/png' as const, bytes: 3 }, data: 'YWJj' }; } };
   let answered: any;
   // Synthetic services start with an inspectable empty upstream inventory.
   if (hooks.fileUploads && !Reflect.get(hooks.fileUploads, Symbol.for('cordis.original'))) Object.assign(hooks.fileUploads, { stagedFiles: new WeakMap(), ctx: { sessions: { list: () => [] } } });
-  const adapter = await createDshAdapter({ dshVersion: '0.2.0-rc.2', events: hooks.events, pollIntervalMs: hooks.pollIntervalMs ?? 60000, workspaces: [{ id: 'w', name: 'Synthetic', path: frame.header.cwd }], sessionController: { ...controller, ...(hooks.resolveAgent ? { resolveAgent: hooks.resolveAgent } : {}) }, modelInfo: async () => ({ inputModalities: ['text', 'image'] }), questionBridge: hooks.questionBridge ?? { pending: () => [], settled: () => [], answer: () => false, close() {} }, answerContinued: async (...args) => { answered = args; return true; }, fileUploads: { ...{ stagedFiles: new WeakMap(), ctx: { sessions: { list: () => [] } } }, async uploadStream(r) { let size = 0; for await (const data of r.data) size += data.length; return { receiptId: 'receipt', file: { attachmentId: 'file', name: r.name!, bytes: size } }; } }, ...(hooks.fileUploads ? { fileUploads: hooks.fileUploads } : {}), attachments: { async validateImage(r) { assert.equal(r.mediaType, 'image/png'); }, async *readFileStream(ref) { assert.equal(ref.attachmentId, 'file'); assert.equal(ref.name, 'synthetic.txt'); yield Buffer.from('abc'); } }, ...(hooks.attachments ? { attachments: hooks.attachments } : {}) });
+  const adapter = await createDshAdapter({ dshVersion: '0.2.0-rc.2', events: hooks.events, pollIntervalMs: hooks.pollIntervalMs ?? 60000, workspaces: [{ id: 'w', name: 'Synthetic', path: frame.header.cwd }], sessionController: { ...controller, ...(hooks.resolveAgent ? { resolveAgent: hooks.resolveAgent } : {}) }, modelInfo: async () => ({ inputModalities: ['text', 'image'] }), ...(hooks.agentTeams ? { agentTeams: hooks.agentTeams } : {}), ...(hooks.workspaceFiles ? { workspaceFiles: hooks.workspaceFiles } : {}), questionBridge: hooks.questionBridge ?? { pending: () => [], settled: () => [], answer: () => false, close() {} }, answerContinued: async (...args) => { answered = args; return true; }, fileUploads: { ...{ stagedFiles: new WeakMap(), ctx: { sessions: { list: () => [] } } }, async uploadStream(r) { let size = 0; for await (const data of r.data) size += data.length; return { receiptId: 'receipt', file: { attachmentId: 'file', name: r.name!, bytes: size } }; } }, ...(hooks.fileUploads ? { fileUploads: hooks.fileUploads } : {}), attachments: { async validateImage(r) { assert.equal(r.mediaType, 'image/png'); }, async *readFileStream(ref) { assert.equal(ref.attachmentId, 'file'); assert.equal(ref.name, 'synthetic.txt'); yield Buffer.from('abc'); } }, ...(hooks.attachments ? { attachments: hooks.attachments } : {}) });
   t.after(async () => { adapter.dispose(); await rm(root, { recursive: true, force: true }); });
   return { adapter, frame, row, calls, answered: () => answered, signal: new AbortController().signal };
 }
@@ -513,6 +513,74 @@ test('H04 prompt ACK returns without waiting for held retirement IO', { timeout:
   const sending = adapter.prompt(row.sessionId, 'Synthetic', requestId, controller.signal, 'w').then(() => { settled = true; });
   try { await new Promise(r => setTimeout(r, 30)); controller.abort(); assert.equal(settled, true); assert.equal(resolves, 0, 'retirement is deferred to the next quota reservation'); }
   finally { gate.resolve(); await sending; }
+});
+
+test('Agent Teams and present files are readable without exposing host paths, and team mode toggles', async t => {
+  const agent = { id: 'synthetic-root-agent' };
+  const teamCalls: unknown[] = [];
+  let deliverableSeq = 0;
+  let requestedPath = '';
+  const { adapter, row, signal } = await setup(t, {
+    resolveAgent: async () => ({ agent }),
+    agentTeams: { async setEnabled(subject, enabled) { assert.equal(subject, agent); teamCalls.push(enabled); } },
+    workspaceFiles: {
+      async scopeOf(sessionId) { return { sessionId, workspaceRoot: 'C:/synthetic-workspace' }; },
+      async read(_scope, path, range) { requestedPath = path; assert.deepEqual(range, { offset: 1 }); return { text: '# Synthetic heading\n\nBody', lines: 3, eof: true, bytes: 29 }; },
+    },
+    transformFrame(frame) {
+      frame.projections ??= {}; frame.projections.values ??= {};
+      frame.projections.values.agentTeam = { enabled: false };
+      deliverableSeq = frame.cursor + 1;
+      frame.records.push({ type: 'event', event: { seq: deliverableSeq, time: 1700000000100, type: 'deliverables/presented', data: { turn: 1, callId: 'call', files: [{ path: 'C:/private/secret/README.md', description: 'Synthetic delivered file' }] } } });
+      frame.cursor = deliverableSeq;
+    },
+  });
+  assert.equal(adapter.phoneCapabilities().teamMode, true);
+  assert.equal(adapter.phoneCapabilities().deliverables, true);
+  assert.equal(adapter.phoneCapabilities().localFiles, true);
+  const snapshot = await adapter.snapshot(row.sessionId, signal);
+  assert.equal(snapshot.teamMode, false);
+  assert.deepEqual(snapshot.deliverables, [{ id: `${deliverableSeq}:0`, name: 'README.md', description: 'Synthetic delivered file' }]);
+  assert.equal(JSON.stringify(snapshot).includes('C:/private/secret'), false, 'host path never enters the phone snapshot');
+  const content = await adapter.deliverable(row.sessionId, `${deliverableSeq}:0`, signal, 'w');
+  assert.equal(requestedPath, 'C:/private/secret/README.md');
+  assert.deepEqual({ id: content.id, name: content.name, text: content.text, lines: content.lines, eof: content.eof, bytes: content.bytes },
+    { id: `${deliverableSeq}:0`, name: 'README.md', text: '# Synthetic heading\n\nBody', lines: 3, eof: true, bytes: 29 });
+  await assert.rejects(adapter.deliverable(row.sessionId, '999:0', signal, 'w'), { code: 'not_found' });
+  const linked = await adapter.localFile(row.sessionId, 'C:/private/docs/My Guide.md', signal, 'w');
+  assert.equal(requestedPath, 'C:/private/docs/My Guide.md');
+  assert.deepEqual(linked, { name: 'My Guide.md', text: '# Synthetic heading\n\nBody', lines: 3, eof: true, bytes: 29 });
+  assert.equal(JSON.stringify(linked).includes('private'), false, 'a followed link returns only the basename, not the host directory');
+  await assert.rejects(adapter.localFile(row.sessionId, 'bad\npath', signal, 'w'), { code: 'invalid_request' });
+  await adapter.mutateSession(row.sessionId, { kind: 'teamMode', enabled: true }, signal, 'w');
+  assert.deepEqual(teamCalls, [true]);
+});
+
+test('DSH statistics projections reach snapshots as bounded numeric groups only', async t => {
+  const sessionStats = { turns: 3, steps: 301, llmMs: 1433000, toolMs: 3259000, ttftMs: 1800, ttftSteps: 1, decodeMs: 100000, decodeTokens: 29800, secret: 'hidden' };
+  const tokenUsage = { uncachedInputTokens: 1330764, cacheReadTokens: 160899840, cacheWriteTokens: 0, outputTokens: 269587 };
+  const contextPressure = { pressureTokens: 95000, projectedTokens: 115000, contextWindow: 166000 };
+  const sessionCost = { usd: 0.844, peakUsd: 0, offPeakUsd: 0.844, unpricedTokens: 0, uncachedInputUsd: 0.2, cacheReadUsd: 0.483, cacheWriteUsd: 0, outputUsd: 0.162, model: 'deepseek-flash',
+    rates: { cacheHit: { peak: 0.006, offPeak: 0.003 }, cacheMiss: { peak: 0.3, offPeak: 0.15 }, output: { peak: 1.2, offPeak: 0.6 } } };
+  const { adapter, row, signal } = await setup(t, { transformFrame(frame) {
+    frame.projections ??= {}; frame.projections.values ??= {};
+    Object.assign(frame.projections.values, { sessionStats, tokenUsage, contextPressure, sessionCost, secret: { value: 'hidden' } });
+  } });
+  assert.equal(adapter.phoneCapabilities().statistics, true);
+  const statistics = (await adapter.snapshot(row.sessionId, signal)).statistics!;
+  assert.deepEqual(statistics.sessionStats, { turns: 3, steps: 301, llmMs: 1433000, toolMs: 3259000, ttftMs: 1800, ttftSteps: 1, decodeMs: 100000, decodeTokens: 29800 });
+  assert.deepEqual(statistics.tokenUsage, tokenUsage);
+  assert.deepEqual(statistics.contextPressure, contextPressure);
+  assert.equal(statistics.sessionCost?.usd, 0.844); assert.equal(statistics.sessionCost?.rates?.cacheHit?.offPeak, 0.003);
+  assert.equal(JSON.stringify(statistics).includes('hidden'), false, 'unknown projection and nested keys are not copied');
+
+  const invalid = await setup(t, { transformFrame(frame) {
+    frame.projections ??= {}; frame.projections.values ??= {};
+    Object.assign(frame.projections.values, { tokenUsage, sessionCost: { ...sessionCost, usd: -1 } });
+  } });
+  const partial = (await invalid.adapter.snapshot(row.sessionId, invalid.signal)).statistics!;
+  assert.deepEqual(partial.tokenUsage, tokenUsage);
+  assert.equal(partial.sessionCost, undefined, 'an invalid cost group is dropped instead of surfacing negative USD');
 });
 
 test('H04 deferred retirement is abortable and coalesces held diagnostic IO', async t => {

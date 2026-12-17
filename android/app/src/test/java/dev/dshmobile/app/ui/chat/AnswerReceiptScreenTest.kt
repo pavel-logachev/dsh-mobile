@@ -63,9 +63,23 @@ class AnswerReceiptScreenTest {
                 pendingQuestions = emptyList(), resolvedQuestions = listOf(ResolvedQuestion("call", "answered", repo.answer.answers)))) }
             compose.onNodeWithText(compose.activity.getString(R.string.mobile_delivery_pending)).assertDoesNotExist()
             compose.onNodeWithText(compose.activity.getString(R.string.mobile_question_answer, "Beta")).assertIsDisplayed()
+            compose.onNodeWithTag("question_record_call").assertIsDisplayed()
             assertNull(vm.phoneError); capture("answer-settled.png")
         } finally { androidx.lifecycle.ViewModelStore().apply { put("vm", vm); clear() } }
     }
+
+    @Test fun `resolved questions that predate this chat screen are not surfaced as answer lines`() {
+        val repo = Repo()
+        repo.state.value = repo.state.value.copy(snapshot = repo.state.value.snapshot!!.copy(
+            pendingQuestions = emptyList(), resolvedQuestions = listOf(ResolvedQuestion("older", "answered", repo.answer.answers))))
+        val vm = MobileViewModel(RuntimeEnvironment.getApplication()) { repo }
+        try {
+            compose.setContent { MaterialTheme { ChatScreen(repo.state.collectAsState().value, vm, "chat", {}, {}) } }
+            compose.onNodeWithText(compose.activity.getString(R.string.mobile_question_answer, "Beta")).assertDoesNotExist()
+            compose.onNodeWithTag("question_record_older").assertDoesNotExist()
+        } finally { androidx.lifecycle.ViewModelStore().apply { put("vm", vm); clear() } }
+    }
+
     private fun capture(name: String) {
         System.getenv("DSH_ANDROID_RENDER_DIR")?.let { output -> compose.runOnIdle {
             val view = compose.activity.window.decorView

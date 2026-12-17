@@ -266,12 +266,13 @@ internal class HostApi(val endpoint: HostEndpoint, private val token: String? = 
         val builder: Request.Builder
         val body: String
         when (value.kind) {
-            "create" -> { builder = request("sessions"); body = mobileJson.encodeToString(CreateBody(value.requestId, requireNotNull(value.workspaceId), value.presetId)) }
+            "create" -> { builder = request("sessions"); body = mobileJson.encodeToString(CreateBody(value.requestId, requireNotNull(value.workspaceId), value.presetId, value.selection, value.teamMode)) }
             "send" -> { builder = request("sessions", requireNotNull(value.sessionId), "messages"); body = mobileJson.encodeToString(MessageBody(value.requestId, requireNotNull(value.text), value.delivery, value.uploadIds)) }
             "cancel" -> { builder = request("sessions", requireNotNull(value.sessionId), "cancellations"); body = mobileJson.encodeToString(CancelBody(value.requestId, requireNotNull(value.expectedCursor))) }
             "queue" -> { builder = request("sessions", requireNotNull(value.sessionId), "queue"); body = mobileJson.encodeToString(QueueBody(value.requestId, requireNotNull(value.itemId), requireNotNull(value.action))) }
             "rename" -> { builder = request("sessions", requireNotNull(value.sessionId), "title"); body = mobileJson.encodeToString(TitleBody(value.requestId, requireNotNull(value.title))) }
             "model" -> { builder = request("sessions", requireNotNull(value.sessionId), "model"); val s = requireNotNull(value.selection); body = mobileJson.encodeToString(ModelBody(value.requestId, s.provider, s.model, s.reasoningEffort)) }
+            "teamMode" -> { builder = request("sessions", requireNotNull(value.sessionId), "team-mode"); body = mobileJson.encodeToString(TeamModeBody(value.requestId, requireNotNull(value.teamMode))) }
             "answer" -> { builder = request("sessions", requireNotNull(value.sessionId), "answers"); body = if (value.skip) mobileJson.encodeToString(SkipBody(value.requestId, requireNotNull(value.callId), true)) else mobileJson.encodeToString(AnswerBody(value.requestId, requireNotNull(value.callId), requireNotNull(value.answer))) }
             else -> throw MobileFailure("invalid_selection")
         }
@@ -290,11 +291,26 @@ internal class HostApi(val endpoint: HostEndpoint, private val token: String? = 
         }
         throw result.errorFailure()
     }
+    suspend fun deliverable(sessionId: String, deliverableId: String): dev.dshmobile.app.model.DeliverableContent {
+        val result = execute(request("sessions", sessionId, "deliverables", deliverableId).build(), SNAPSHOT_LIMIT)
+        return decodeWire<dev.dshmobile.app.model.DeliverableContent>(result.checked()).checked(deliverableId)
+    }
+    suspend fun localFile(sessionId: String, path: String): dev.dshmobile.app.model.LocalFileContent {
+        val base = request("sessions", sessionId, "local-file")
+        val url = base.build().url.newBuilder().addQueryParameter("path", path).build()
+        val result = execute(base.url(url).build(), SNAPSHOT_LIMIT)
+        return decodeWire<dev.dshmobile.app.model.LocalFileContent>(result.checked()).checked()
+    }
     suspend fun models(): dev.dshmobile.app.model.ModelCatalog {
         val result = execute(request("models").build(), SNAPSHOT_LIMIT)
         return withContext(Dispatchers.Default) {
             decodeWire<dev.dshmobile.app.model.ModelCatalog>(result.checked()).also { catalog ->
-                if (catalog.items.size > 1000 || catalog.items.any { !validId(it.provider) || !validId(it.id) || it.name.length > 1024 }) throw MobileFailure("invalid_response")
+                if (catalog.items.size > 1000 || catalog.items.any { item ->
+                        !validId(item.provider) || !validId(item.id) || item.name.length > 1024 ||
+                            item.reasoningEfforts.size > 100 || item.reasoningEfforts.any { !validId(it.id) || it.name.length > 1024 } ||
+                            item.reasoningEfforts.map { it.id }.distinct().size != item.reasoningEfforts.size ||
+                            (item.defaultEffort != null && item.reasoningEfforts.none { it.id == item.defaultEffort })
+                    }) throw MobileFailure("invalid_response")
             }
         }
     }
