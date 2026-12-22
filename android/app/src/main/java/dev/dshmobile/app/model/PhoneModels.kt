@@ -29,8 +29,28 @@ object AttachmentRefsSerializer : kotlinx.serialization.KSerializer<List<Attachm
 @Serializable data class ModelSelection(val provider: String, val model: String, val reasoningEffort: String? = null)
 @Serializable data class ReasoningEffort(val id: String, val name: String)
 @Serializable data class CatalogModel(val provider: String, val id: String, val name: String, val supportsImages: Boolean? = null,
-    val reasoningEfforts: List<ReasoningEffort> = emptyList())
+    val reasoningEfforts: List<ReasoningEffort> = emptyList(), val defaultEffort: String? = null)
 @Serializable data class ModelCatalog(val items: List<CatalogModel>, val default: ModelSelection? = null)
+@Serializable data class PresentedDeliverable(val id: String, val name: String, val description: String? = null)
+@Serializable data class DeliverableContent(val id: String, val name: String, val description: String? = null,
+    val text: String, val lines: Int, val eof: Boolean = true, val bytes: Long? = null)
+/** A local text file followed from a chat link; the host returns only its basename and bounded content. */
+@Serializable data class LocalFileContent(val name: String, val text: String, val lines: Int, val eof: Boolean = true, val bytes: Long? = null)
+
+/** A new-chat model choice is optional, but when present must name a live model and its effort. */
+fun validNewChatModelSelection(catalog: ModelCatalog?, selection: ModelSelection?): Boolean {
+    if (selection == null) return true
+    val model = catalog?.items?.firstOrNull { it.provider == selection.provider && it.id == selection.model } ?: return false
+    return selection.reasoningEffort == null || model.reasoningEfforts.any { it.id == selection.reasoningEffort }
+}
+
+/** The effective reasoning effort for display: explicit selection, otherwise the model's declared default. */
+fun currentEffortName(selection: ModelSelection?, catalog: ModelCatalog?): String? {
+    if (selection == null) return null
+    val model = catalog?.items?.firstOrNull { it.provider == selection.provider && it.id == selection.model }
+    val effort = selection.reasoningEffort ?: model?.defaultEffort ?: return null
+    return model?.reasoningEfforts?.firstOrNull { it.id == effort }?.name ?: effort
+}
 
 /** Local URI metadata only; upload bytes are streamed and never written into chat state. */
 @Serializable data class DraftAttachment(val localId: String, val uri: String, val name: String, val size: Long, val mime: String,

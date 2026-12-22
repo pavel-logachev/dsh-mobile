@@ -290,10 +290,23 @@ internal fun parseInline(text: String): List<InlineSpan> {
             if (char == '[' && link == null) {
                 val labelEnd = next("]", index + 1)
                 if (labelEnd > index && labelEnd + 1 < value.length && value[labelEnd + 1] == '(') {
-                    val urlEnd = next(")", labelEnd + 2)
-                    if (urlEnd >= labelEnd + 2) {
+                    val destinationStart = labelEnd + 2
+                    var urlEnd = -1
+                    var destination: String? = null
+                    if (destinationStart < value.length && value[destinationStart] == '<') {
+                        var closeAngle = destinationStart + 1
+                        while (closeAngle < value.length && value[closeAngle] != '>' && value[closeAngle] != '\n' && value[closeAngle] != '\r') closeAngle++
+                        if (closeAngle + 1 < value.length && value[closeAngle] == '>' && value[closeAngle + 1] == ')') {
+                            destination = value.substring(destinationStart + 1, closeAngle)
+                            urlEnd = closeAngle + 1
+                        }
+                    } else {
+                        val end = next(")", destinationStart)
+                        if (end >= destinationStart) { destination = value.substring(destinationStart, end); urlEnd = end }
+                    }
+                    if (destination != null) {
                         flush()
-                        output += parse(value.substring(index + 1, labelEnd), bold, italic, value.substring(labelEnd + 2, urlEnd), depth + 1)
+                        output += parse(value.substring(index + 1, labelEnd), bold, italic, destination, depth + 1)
                         index = urlEnd + 1; continue
                     }
                 }

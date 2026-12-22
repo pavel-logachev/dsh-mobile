@@ -220,6 +220,14 @@ class MarkdownParserTest {
         assertTrue(result.last().text.contains("<script>"))
     }
 
+    @Test fun `angle-bracket link destinations keep spaces and parentheses without wrappers`() {
+        val spans = parseInline("See [Guide](<C:/docs/My Guide (v2).md#L24>) now")
+        val link = spans.single { it.link != null }
+        assertEquals("Guide", link.text)
+        assertEquals("C:/docs/My Guide (v2).md#L24", link.link)
+        assertEquals("See Guide now", spans.joinToString("") { it.text })
+    }
+
     @Test fun `streaming partial fences and emphasis preserve readable content`() {
         assertEquals(MarkdownBlock.Code("python", "print(1)", false), parseMarkdown("```python\nprint(1)").blocks.single())
         assertEquals("**unfinished *text", parseInline("**unfinished *text").joinToString("") { it.text })

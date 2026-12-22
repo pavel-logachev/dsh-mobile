@@ -97,9 +97,11 @@ internal suspend fun pinToEnd(list: LazyListState) {
 internal fun ChatTimeline(snapshot: SessionSnapshot, pending: PendingCommand?, onCopy: (String) -> Unit, modifier: Modifier = Modifier,
     searchQuery: String = "", selectedMatch: SearchMatch? = null,
     questions: (@Composable () -> Unit)? = null,
+    deliverables: (@Composable () -> Unit)? = null,
     media: (@Composable (ChatMessage) -> Unit)? = null,
     questionTarget: String? = null,
     list: LazyListState = rememberLazyListState(),
+    onOpenLink: ((String) -> Unit)? = null,
     classify: suspend (List<ChatMessage>, List<ChatItem>) -> List<ChatItem> = { messages, previous ->
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { chatItems(messages, previous) }
     }) {
@@ -125,7 +127,7 @@ internal fun ChatTimeline(snapshot: SessionSnapshot, pending: PendingCommand?, o
     val loading = visible == null
     val timeline = visible.orEmpty()
     val messageCount = timeline.size + if (unconfirmed != null) 1 else 0
-    val totalItems = messageCount + (if (snapshot.hasMore) 1 else 0) + (if (questions != null) 1 else 0)
+    val totalItems = messageCount + (if (snapshot.hasMore) 1 else 0) + (if (questions != null) 1 else 0) + (if (deliverables != null) 1 else 0)
     LaunchedEffect(list, threshold) {
         snapshotFlow {
             val last = list.layoutInfo.visibleItemsInfo.lastOrNull()
@@ -159,7 +161,7 @@ internal fun ChatTimeline(snapshot: SessionSnapshot, pending: PendingCommand?, o
     }
     val sendRequestId = pending?.takeIf { it.kind == "send" && it.sessionId == snapshot.session.id && it.status == "sending" }?.requestId
     var followedSend by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(messageCount, timeline, loading, questions != null, sendRequestId) {
+    LaunchedEffect(messageCount, timeline, loading, questions != null, deliverables != null, sendRequestId) {
         if (sendRequestId != null && sendRequestId != followedSend) {
             followedSend = sendRequestId
             following = true
@@ -205,13 +207,17 @@ internal fun ChatTimeline(snapshot: SessionSnapshot, pending: PendingCommand?, o
                     when (item) {
                         is ChatItem.Message -> MessageItem(item.message, onCopy, searchQuery,
                             selectedMatch?.takeIf { it.messageId == item.id },
-                            attachments = if (media != null && item.message.attachments.isNotEmpty()) ({ media(item.message) }) else null)
+                            attachments = if (media != null && item.message.attachments.isNotEmpty()) ({ media(item.message) }) else null,
+                            onOpenLink = onOpenLink)
                         is ChatItem.Activity -> AgentActivityGroup(item, onCopy)
                     }
                 }
             }
             if (questions != null) item(key = "phone-questions") {
                 Box(Modifier.animateItem(fadeInSpec = itemFade, placementSpec = null, fadeOutSpec = itemFade)) { questions() }
+            }
+            if (deliverables != null) item(key = "phone-deliverables") {
+                Box(Modifier.animateItem(fadeInSpec = itemFade, placementSpec = null, fadeOutSpec = itemFade)) { deliverables() }
             }
             unconfirmed?.let { command -> item(key = LazyItemKeys.pending(command.requestId)) {
                 Column(Modifier.animateItem(fadeInSpec = itemFade, placementSpec = null, fadeOutSpec = itemFade), verticalArrangement = Arrangement.spacedBy(8.dp)) {
