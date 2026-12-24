@@ -50,6 +50,7 @@ internal data class StoredCommand(
     val itemId: String? = null, val action: String? = null,
     val title: String? = null,
     val selection: dev.dshmobile.app.model.ModelSelection? = null,
+    val teamMode: Boolean? = null,
     val callId: String? = null, val answer: dev.dshmobile.app.model.QuestionAnswer? = null,
     val skip: Boolean = false,
     val attachmentSources: List<dev.dshmobile.app.model.DraftAttachment> = emptyList(),

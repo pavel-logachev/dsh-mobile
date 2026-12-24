@@ -58,6 +58,7 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
     var models by remember { mutableStateOf(false) }
     var imagesNeeded by remember { mutableStateOf(false) }
     var viewer by remember(requestedSession) { mutableStateOf<Pair<List<AttachmentRef>, Int>?>(null) }
+    var openDeliverable by remember(requestedSession) { mutableStateOf<PresentedDeliverable?>(null) }
     val imageCache = remember(model, requestedSession) { ImageMemoryCache { id -> model.loadImage(requireNotNull(requestedSession ?: state.snapshot?.session?.id), id) } }
     val questionHistory = remember(requestedSession) { mutableStateMapOf<String, PendingQuestion>() }
     LaunchedEffect(state.snapshot?.pendingQuestions, state.answerDrafts, requestedSession) {
@@ -195,6 +196,9 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                                 Modifier.testTag("question_record_${resolved.callId}"), style = MaterialTheme.typography.bodyMedium)
                         } }
                     }) else null,
+                    deliverables = if (state.capabilities?.deliverables == true && it.deliverables.isNotEmpty()) ({
+                        PresentedFileList(it.deliverables) { file -> openDeliverable = file }
+                    }) else null,
                     media = if (state.capabilities?.attachments == true) ({ message -> MediaAttachments(message, imageCache, onFile = if (state.capabilities?.fileDownload == true && state.connection == ConnectionState.ONLINE) ({ file ->
                         scope.launch {
                             downloads.acquire()
@@ -220,9 +224,11 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
         val timestamp = snapshot?.messages?.firstOrNull { message -> message.attachments.any { a -> a.id == refs.firstOrNull()?.id } }?.createdAt
         ChatViewerOverlay(refs, index, imageCache, timestamp) { viewer = null }
     }
+    openDeliverable?.let { file -> snapshot?.session?.id?.let { sid -> DeliverableOverlay(sid, file, model) { openDeliverable = null } } }
     if (rename && header != null) RenameDialog(header.title, model.phoneAction == "rename", model.phoneError != null && model.phoneErrorAction == "rename", { rename = false }) { title -> model.rename(title) { rename = false } }
     if (models) ModelSheet(model.modelCatalog, currentModel, model.modelsLoading, model.modelsFailed, model.phoneAction == "model", imagesNeeded,
-        model::loadModels, { models = false }) { selection -> model.selectModel(selection) { models = false } }
+        model::loadModels, { models = false }, teamMode = snapshot?.teamMode, teamBusy = model.phoneAction == "teamMode",
+        onTeamMode = { enabled -> model.setTeamMode(enabled) }) { selection -> model.selectModel(selection) { models = false } }
     if (cancel) AlertDialog(onDismissRequest = { cancel = false }, title = { Text(stringResource(R.string.mobile_cancel_title)) },
         text = { Text(stringResource(R.string.mobile_cancel_explanation)) },
         confirmButton = { TextButton(onClick = { cancel = false; model.cancelRun(haptic) }, enabled = snapshot != null && canCancel(visibleState) && !model.interactionBlocked, modifier = Modifier.testTag("stop_run_confirm")) { Text(stringResource(R.string.mobile_cancel_run)) } },

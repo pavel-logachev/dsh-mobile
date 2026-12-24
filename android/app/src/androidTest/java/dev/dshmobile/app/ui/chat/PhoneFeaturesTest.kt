@@ -124,7 +124,7 @@ class PhoneFeaturesTest {
     }
     @Test fun modelSheetExposesImagesMarkerAndSelectsModel() {
         var selected: ModelSelection? = null
-        content { ModelSheet(ModelCatalog(listOf(CatalogModel("fixture", "text", "Text model", false), CatalogModel("fixture", "vision", "Vision model", true))), ModelSelection("fixture", "text"), false, false, false, true, {}, {}) { selected = it } }
+        content { ModelSheet(ModelCatalog(listOf(CatalogModel("fixture", "text", "Text model", false), CatalogModel("fixture", "vision", "Vision model", true))), ModelSelection("fixture", "text"), false, false, false, true, {}, {}, onSelect = { selected = it }) }
         compose.onNodeWithContentDescription(text(R.string.mobile_model_supports_images)).assertIsDisplayed(); capture("models")
         compose.onNodeWithTag("model_vision").performClick(); assertEquals(ModelSelection("fixture", "vision"), selected)
     }
