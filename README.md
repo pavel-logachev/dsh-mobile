@@ -272,7 +272,7 @@ No. DSH Mobile is a companion to the DeepSeek Harness host, not a purchase of a 
 
 ## Author
 
-Built by [Pavel Logachev](https://github.com/pavel-logachev). I build AI agents for sales and procurement: [logachev.net](https://logachev.net/).
+Built by [Pavel Logachev](https://github.com/pavel-logachev). I design and ship AI agents, websites, bots and mobile apps for business: [logachev.net](https://logachev.net/).
 
 ## License
 
