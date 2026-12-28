@@ -292,7 +292,7 @@ DSH Mobile – companion к хосту DeepSeek Harness, а не покупка 
 
 ## Автор
 
-Проект сделал [Павел Логачев](https://github.com/pavel-logachev). Делаю ИИ-агентов для продаж и закупок: [logachev.net](https://logachev.net/).
+Проект сделал [Павел Логачев](https://github.com/pavel-logachev). Делаю ИИ-агентов, сайты, ботов и приложения для бизнеса. Если нужно похожее приложение для Android, напишите [на почту](mailto:pavel@logachev.net) или [в Telegram](https://t.me/pavel_logachev). Другие проекты и цены на [logachev.net](https://logachev.net/).
 
 ## English
 
@@ -302,7 +302,7 @@ Pair with a one-use QR code and connect over Wi‑Fi, Tailscale or your own opti
 
 Requires Android 8.0+, Windows, DSH `0.2.0-rc.2`, `0.2.1-alpha.1`, `0.2.1-rc.5`, `0.2.2-rc.5`, `0.2.3-alpha.4`, `0.3.0-rc.1`, `0.3.0-rc.5` or `0.4.0-rc.1`, Node.js 24.x and OpenSSL 3 or 4. The current release is app/plugin **1.1.0** ([release notes](<docs/RELEASE_1.1.0.md>)). Upgrade both together: phone-task notifications use `promptOutcomes`, not the retired feed. Includes bundled offline voice dictation (`tinyasr`) and a one-tap offline interactive demo mode. Approvals and plugin/skill management remain desktop-only. Follow the [setup guide](<docs/SETUP.md>) and use only reviewed published release assets.
 
-Built by [Pavel Logachev](https://github.com/pavel-logachev). I build AI agents for sales and procurement: [logachev.net](https://logachev.net/).
+Built by [Pavel Logachev](https://github.com/pavel-logachev). I design and ship AI agents, websites, bots and mobile apps for business: [logachev.net](https://logachev.net/).
 
 ## Лицензия
 
