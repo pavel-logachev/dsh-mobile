@@ -84,6 +84,21 @@ export interface DshEvents {
   /** Inspected session/disposed lifecycle, separate from cold follow cleanup. */
   subscribeDisposed?(listener: (id: string) => void): () => void;
 }
+export interface DshModelRegistry {
+  isModelInCatalog?(provider: string, model: string): Promise<boolean>;
+  resolveCallConfig?(config: ModelSelection, signal?: AbortSignal): Promise<unknown>;
+}
+/** The checks SessionController.selectModel makes before it records a choice, on the same LLM registry. */
+export function modelCheck(llm: DshModelRegistry | undefined): DshAdapterOptions['checkModel'] {
+  if (!llm?.resolveCallConfig) return undefined;
+  return async (selection, signal) => {
+    // 0.2.2 has no such query; the live catalog read before this check covers it there.
+    if (llm.isModelInCatalog && !await llm.isModelInCatalog(selection.provider, selection.model)) throw new HostError('invalid_request');
+    await llm.resolveCallConfig!(selection, signal);
+  };
+}
+/** Up to 0.2.1 an Agent has no session-scoped choice: selectModel is the only way, and it also saves the DSH default. */
+const SAVES_MODEL_DEFAULT: ReadonlySet<string> = new Set(['0.2.0-rc.2', '0.2.1-alpha.1', '0.2.1-rc.5']);
 export interface DshAdapterOptions {
   /** Explicit operator-declared version, NOT automatically discovered or inferred from method names. */
   dshVersion: string;
@@ -95,6 +110,8 @@ export interface DshAdapterOptions {
   questionBridge?: QuestionBridge;
   answerContinued?: (sessionId: string, callId: string, answer: import('./phone.ts').QuestionAnswer) => Promise<boolean>;
   modelInfo?: (provider: string, model: string, signal: AbortSignal) => Promise<{ inputModalities?: readonly string[] }>;
+  /** See modelCheck. Without it a choice goes through selectModel, and sessionModelSelection stays false. */
+  checkModel?: ((selection: ModelSelection, signal: AbortSignal) => Promise<void>) | undefined;
   fileUploads?: { resolve?(agent: unknown, receiptId: string): unknown; uploadStream(input: { sessionId: string; data: AsyncIterable<Uint8Array>; signal?: AbortSignal; name?: string }): Promise<{ receiptId: string; file: { attachmentId: string; name: string; bytes: number } }> };
   attachments?: { readImage?(ref: { attachmentId: string; mediaType: ImageMime; bytes: number; width: number; height: number; name?: string }, signal?: AbortSignal): Promise<{ data: Uint8Array }>; validateImage(input: { data: Uint8Array; mediaType: ImageMime; name?: string }): Promise<void>; readFileStream?(ref: { attachmentId: string; name: string; bytes: number }, signal?: AbortSignal): AsyncIterable<Uint8Array> };
   /** Legacy factory input; do not combine with workspaceSource. */
@@ -1035,7 +1052,7 @@ export class DshAdapter implements HostAdapter {
     if (!expectedWorkspaceId || input.workspaceId !== expectedWorkspaceId) throw new HostError('not_found');
     if (input.presetId !== undefined && !(await this.listPresets(active)).some((item) => item.id === input.presetId)) throw new HostError('invalid_request');
     if (input.model) {
-      if (!this.options.sessionController.selectModel) throw new HostError('invalid_request');
+      if (!this.canChooseModel()) throw new HostError('invalid_request');
       await this.validateModelSelection(input.model, active);
     }
     // Resolve the owner source AFTER asynchronous preset preparation, at admission.
@@ -1053,12 +1070,12 @@ export class DshAdapter implements HostAdapter {
     const target = this.source.kind === 'dsh-registry' ? { workspaceId: workspace.id } : { cwd: workspace.path };
     const created = await this.options.sessionController.create({ ...target, sessionId: `session-${input.requestId.toLowerCase()}`, ...(input.presetId !== undefined ? { agentPreset: input.presetId } : {}) });
     if (input.model) {
-      // Create and selectModel are separate DSH calls. Both are complete before the composite
+      // Creation and the choice are separate DSH calls. Both are complete before the composite
       // receipt is accepted; a failure here leaves a possibly-created blank session, so mark
       // it indeterminate (503 -> uncertain) rather than claiming a clean rejection.
       active.throwIfAborted();
       try {
-        await this.options.sessionController.selectModel!({ sessionId: created.sessionId, ...input.model });
+        await this.recordModel(created.sessionId, input.model, () => active.throwIfAborted());
         active.throwIfAborted();
       } catch (error) {
         if (active.aborted) throw error;
@@ -1111,11 +1128,35 @@ export class DshAdapter implements HostAdapter {
     const model = catalog.groups.find(group => group.id === selection.provider)?.models.find(item => item.id === selection.model);
     if (!model) throw new HostError('invalid_request');
     if (selection.reasoningEffort !== undefined && !model.reasoning?.efforts.some(effort => effort.id === selection.reasoningEffort)) throw new HostError('invalid_request');
+    // Nothing has been changed yet, so every refusal of the LLM registry is a clean rejection.
+    try { await this.options.checkModel?.(selection, active); }
+    catch { active.throwIfAborted(); throw new HostError('invalid_request'); }
+  }
+  private recordsModelInSession(): boolean {
+    return !SAVES_MODEL_DEFAULT.has(this.upstreamVersion) && !!this.options.checkModel && !!this.options.sessionController.resolveAgent;
+  }
+  private canChooseModel(): boolean {
+    return !!this.modelCatalogReader() && (this.recordsModelInSession() || !!this.options.sessionController.selectModel);
+  }
+  /** Record a validated choice in this chat only: the Agent's own durable model/selection event, as
+   * selectModel does, but without its agentDefaultModel.saveSelection. DSH subagents, headless and SDK
+   * sessions choose their models the same way. `admit` runs synchronously before the change. */
+  private async recordModel(sessionId: string, selection: ModelSelection, admit: () => void): Promise<void> {
+    const c = this.options.sessionController;
+    const choice = { provider: selection.provider, model: selection.model, ...(selection.reasoningEffort !== undefined ? { reasoningEffort: selection.reasoningEffort } : {}) };
+    if (!this.recordsModelInSession()) { admit(); await c.selectModel!({ sessionId, ...choice }); return; }
+    const resolved = await c.resolveAgent!(sessionId);
+    if ('error' in resolved) throw resolved.error;
+    const model = (resolved.agent as { model?: { select?(choice: ModelSelection): void } }).model;
+    // A wrong declared version must not fall back to changing the default the phone promised to keep.
+    if (typeof model?.select !== 'function') throw new HostError('unavailable');
+    admit();
+    model.select(choice);
   }
   phoneCapabilities() {
     const c = this.options.sessionController;
-    const canChooseModel = !!this.modelCatalogReader() && !!c.selectModel;
-    return { steer: true, queue: !!c.updateQueue, rename: !!c.rename, models: canChooseModel, createModelSelection: canChooseModel, statistics: true, questions: !!this.options.questionBridge && !!this.options.answerContinued, questionSkip: !!this.options.questionBridge && !!this.options.answerContinued, fileDownload: !!this.options.attachments?.readFileStream, attachments: !!this.options.fileUploads && !!this.options.attachments && !!c.attachment };
+    const canChooseModel = this.canChooseModel();
+    return { steer: true, queue: !!c.updateQueue, rename: !!c.rename, models: canChooseModel, createModelSelection: canChooseModel, sessionModelSelection: canChooseModel && this.recordsModelInSession(), statistics: true, questions: !!this.options.questionBridge && !!this.options.answerContinued, questionSkip: !!this.options.questionBridge && !!this.options.answerContinued, fileDownload: !!this.options.attachments?.readFileStream, attachments: !!this.options.fileUploads && !!this.options.attachments && !!c.attachment };
   }
   async models(signal: AbortSignal): Promise<ModelCatalog> {
     const active = this.signal(signal);
@@ -1147,11 +1188,10 @@ export class DshAdapter implements HostAdapter {
         case 'queue': if (!c.updateQueue) throw new HostError('unavailable'); await c.updateQueue({ sessionId, itemId: mutation.itemId, action: { kind: mutation.action } }); break;
         case 'rename': if (!c.rename) throw new HostError('unavailable'); await c.rename({ sessionId, title: mutation.title }); break;
         case 'model': {
-          if (!c.selectModel) throw new HostError('unavailable');
-          const catalog = await this.models(active), model = catalog.items.find(m => m.id === mutation.model && m.provider === mutation.provider);
-          if (!model || (mutation.reasoningEffort !== undefined && !model.reasoningEfforts?.some(e => e.id === mutation.reasoningEffort))) throw new HostError('invalid_request');
-          await this.permitted(sessionId, active, expectedWorkspaceId); active.throwIfAborted(); this.checkCurrent(view, sessionId);
-          await c.selectModel({ sessionId, provider: mutation.provider, model: mutation.model, ...(mutation.reasoningEffort ? { reasoningEffort: mutation.reasoningEffort } : {}) }); break;
+          if (!this.canChooseModel()) throw new HostError('unavailable');
+          await this.validateModelSelection(mutation, active);
+          await this.permitted(sessionId, active, expectedWorkspaceId);
+          await this.recordModel(sessionId, mutation, () => { active.throwIfAborted(); this.checkCurrent(view, sessionId); }); break;
         }
         case 'answer': {
           const snapshot = await this.snapshot(sessionId, active), pending = snapshot.pendingQuestions?.find(q => q.callId === mutation.callId);

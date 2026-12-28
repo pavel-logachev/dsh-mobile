@@ -155,9 +155,12 @@ $pluginBase=Join-Path $base 'plugin'; $backupDir=Join-Path $base 'backups'; $rec
 if (-not $ConfigPath) { $ConfigPath=Join-Path $base 'host/host.json' }
 $ConfigPath=Assert-LocalPath $ConfigPath
 Assert-OutsideGit $base; Assert-OutsideGit ([IO.Path]::GetDirectoryName($ConfigPath))
+# The rule DSH itself follows in every supported version: DSH_HOME, otherwise ~/.dsh.
+if ([string]::IsNullOrWhiteSpace($DshHome)) { $DshHome=Join-Path $env:USERPROFILE '.dsh' }
 $DshHome=Assert-LocalPath $DshHome
 $profile=Join-Path $DshHome 'profiles/web'
-if (-not (Test-Path -LiteralPath $profile -PathType Container) -or -not (Test-Path -LiteralPath (Join-Path $profile 'package.json') -PathType Leaf)) { throw 'DSH_HOME must contain the installed profiles/web/package.json. Nothing will be created there.' }
+if (-not (Test-Path -LiteralPath $profile -PathType Container) -or -not (Test-Path -LiteralPath (Join-Path $profile 'package.json') -PathType Leaf)) { throw "No DSH web profile in $DshHome (profiles/web/package.json). Start DSH once, or pass -DshHome with the folder your DSH uses. Nothing will be created there." }
+Write-Host "DSH home: $DshHome"
 $patchPath=Assert-LocalPath (Join-Path $profile 'cordis.patch.yml')
 if ((& node --version) -notmatch '^v24\.') { throw 'Node 24.x required.' }
 $global:LASTEXITCODE=0

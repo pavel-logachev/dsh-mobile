@@ -7,6 +7,9 @@ import type { CredentialProvider, CredentialKey, CredentialRecord } from '@deeps
 
 export const PROVIDER = 'dsh-mobile-canary';
 export const MODEL = 'deterministic-text-v1';
+/** A second model with reasoning efforts, so a choice can differ from the runtime default. */
+export const CHOSEN_MODEL = 'deterministic-text-v2';
+export const CHOSEN_EFFORT = 'high';
 export const ANDROID_PROMPT = 'DSH_MOBILE_CANARY_ANDROID: synthetic emulator prompt.';
 export const ANDROID_ANSWER = 'CANARY_SERVE_OK — deterministic real DSH; no external model.';
 export const PROMPTS = {
@@ -34,6 +37,8 @@ export function createDeterministicAdapter(Base: typeof LlmAdapter) {
     readonly aborted: string[] = [];
     readonly controls = new Map<string, () => void>();
     readonly served: { sessionId: string | undefined; requestId: string | undefined; prompt: string; outcome: string }[] = [];
+    /** Model and effort each call really arrived with. */
+    readonly requested: { sessionId: string | undefined; model: string; reasoningEffort: string | undefined }[] = [];
     calls = 0;
     active = 0;
     serve = false;
@@ -42,19 +47,21 @@ export function createDeterministicAdapter(Base: typeof LlmAdapter) {
       assert.equal(provider, PROVIDER);
       return { id: provider, name: 'Isolated deterministic canary (no external LLM)' };
     }
-    async listModels(provider: string) { return [await this.resolveModel(provider, MODEL)]; }
+    async listModels(provider: string) { return [await this.resolveModel(provider, MODEL), await this.resolveModel(provider, CHOSEN_MODEL)]; }
     async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
       signal?.throwIfAborted();
       assert.equal(provider, PROVIDER);
-      assert.equal(model, MODEL);
-      return { provider, id: model, name: 'Deterministic canary text', inputModalities: ['text'], context: { contextWindow: 32768 }, defaultMaxTokens: 128 };
+      assert.ok(model === MODEL || model === CHOSEN_MODEL, 'Only the synthetic canary models exist');
+      const reasoning = { efforts: [{ id: 'low', name: 'Low' }, { id: CHOSEN_EFFORT, name: 'High' }], defaultEffort: 'low' } as unknown as NonNullable<LlmResolvedModelInfo['reasoning']>;
+      return { provider, id: model, name: model === MODEL ? 'Deterministic canary text' : 'Deterministic canary reasoning', inputModalities: ['text'], context: { contextWindow: 32768 }, defaultMaxTokens: 128,
+        ...(model === CHOSEN_MODEL ? { reasoning } : {}) };
     }
     release(kind: Kind) { this.controls.get(kind)?.(); }
     releaseAll() { for (const release of this.controls.values()) release(); }
 
     async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
       assert.equal(options.provider, PROVIDER);
-      assert.equal(options.model, MODEL);
+      assert.ok(options.model === MODEL || options.model === CHOSEN_MODEL, 'Only the synthetic canary models exist');
       assert.equal(options.tools?.length ?? 0, 0, 'Canary must offer zero tools');
       // Runtime context is also model-visible as role=user. Select the actual
       // submitted user message (including caller-delivered subagent tasks), not
@@ -71,6 +78,7 @@ export function createDeterministicAdapter(Base: typeof LlmAdapter) {
       const answer = kind === undefined ? ANDROID_ANSWER : ANSWERS[kind];
       const served = this.serve ? { sessionId: options.sessionId as string | undefined, requestId: user && 'source' in user && user.source?.kind === 'user' && 'rpcId' in user.source ? String(user.source.rpcId) : undefined, prompt: text, outcome: 'started' } : undefined;
       if (served) this.served.push(served);
+      this.requested.push({ sessionId: options.sessionId as string | undefined, model: options.model, reasoningEffort: options.reasoningEffort as string | undefined });
       this.calls++;
       this.active++;
       try {

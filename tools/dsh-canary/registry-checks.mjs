@@ -5,8 +5,8 @@ import { request } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assertOwnedPath } from './safety.mjs';
-import { waitStarted } from './checks.mjs';
-import { PROMPTS, ANSWERS } from './deterministic.mts';
+import { waitStarted, watchModelDefault } from './checks.mjs';
+import { PROMPTS, ANSWERS, PROVIDER, CHOSEN_MODEL, CHOSEN_EFFORT } from './deterministic.mts';
 
 /** One real accounted turn over HTTP, then the 0.4.0 session accounts that replaced folder ownership. */
 async function accountedTurnChecks({ runtime, call, token, session, workspaces, sessions }) {
@@ -252,6 +252,22 @@ export async function registryChecks({ runtime, loader, directories, runRoot, pr
     }
     assert.equal(ctx.sessions.get(brokenId), undefined); assert.equal(ctx.agents.get(brokenId), undefined);
     console.error(`BROKEN_HEADER_HTTP ${JSON.stringify(headerBoundaries)}`);
+    // The installed plugin wires the same checks over HTTP: the choice lands in the chat, not in the DSH default.
+    const scoped = !runtime.version.startsWith('0.2.0-') && !runtime.version.startsWith('0.2.1-');
+    const { capabilities } = (await call('/capabilities', token)).body;
+    assert.equal(capabilities.createModelSelection, true);
+    assert.equal(capabilities.sessionModelSelection, scoped);
+    if (scoped) {
+      const owner = watchModelDefault(ctx), chosen = { provider: PROVIDER, model: CHOSEN_MODEL, reasoningEffort: CHOSEN_EFFORT };
+      try {
+        const accepted = await call('/sessions', token, { requestId: randomUUID(), workspaceId: workspaces[1].id, model: chosen });
+        assert.equal(accepted.status, 201);
+        assert.equal(accepted.body.status, 'accepted');
+        const chat = await call(`/sessions/${accepted.body.result.sessionId}`, token);
+        assert.deepEqual(chat.body.session.model, { provider: PROVIDER, id: CHOSEN_MODEL, reasoningEffort: CHOSEN_EFFORT });
+        assert.deepEqual(owner.saves, []);
+      } finally { owner.restore(); }
+    }
     // Loss remains HTTP 503, not a stale cached registry or explicit fallback.
     const registrySlot = ctx.reflect.store[ctx[Context.isolate].workspaceRegistry];
     // Clear the provided value through Cordis's provider-owned public set API:
@@ -268,7 +284,7 @@ export async function registryChecks({ runtime, loader, directories, runRoot, pr
     assert.equal(companion.fiber.state, 4, 'Companion fiber fully disposed');
     assert.equal(options.isolation.activeListeners, 0, 'Owned listener closed on profile disposal');
     abort.abort();
-    return { checks: ['real-loader-file-url-profile-insert', 'same-realm-registry-get-without-inject', 'three-real-registry-workspaces', 'registry-http-workspaces-and-sessions', 'per-workspace-session-filter', 'registry-create-attaches-session', 'registry-create-requestId-dedup', 'registry-live-rename-order-archive', 'registry-loss-fails-closed-http-503', 'profile-plugin-disposal-closes-listener', 'registry-zero-llm-calls-before-child-canary', ...accounted, 'real-profile-child-summary/snapshot', 'cold-broken-body-denied-get/sse-404', 'cold-broken-body-archived-get/sse-404', 'cold-broken-body-permitted-get/sse-safe-500', 'cold-unreadable-header-stat-throws-list-omits', 'cold-unreadable-header-denied/permitted-get/sse-404', ...children.checks], result: { workspaces: expectedProjects, sessions, createdSessionId: receipt.result.sessionId, http: { workspaces: projects.status, sessions: listed.status }, registryPresent: true, tracingProxyIdentityStable: false, sameRealm: true } };
+    return { checks: ['real-loader-file-url-profile-insert', 'same-realm-registry-get-without-inject', 'three-real-registry-workspaces', 'registry-http-workspaces-and-sessions', 'per-workspace-session-filter', 'registry-create-attaches-session', 'registry-create-requestId-dedup', 'registry-live-rename-order-archive', 'registry-loss-fails-closed-http-503', 'profile-plugin-disposal-closes-listener', 'registry-zero-llm-calls-before-child-canary', ...accounted, 'real-profile-child-summary/snapshot', 'cold-broken-body-denied-get/sse-404', 'cold-broken-body-archived-get/sse-404', 'cold-broken-body-permitted-get/sse-safe-500', 'cold-unreadable-header-stat-throws-list-omits', 'cold-unreadable-header-denied/permitted-get/sse-404', ...(scoped ? ['registry-http-create-with-model-keeps-dsh-default'] : []), ...children.checks], result: { workspaces: expectedProjects, sessions, createdSessionId: receipt.result.sessionId, http: { workspaces: projects.status, sessions: listed.status }, registryPresent: true, tracingProxyIdentityStable: false, sameRealm: true } };
   } finally {
     admin?.close();
     await loaderFiber.dispose();

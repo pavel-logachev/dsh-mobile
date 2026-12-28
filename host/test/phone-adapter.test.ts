@@ -10,17 +10,13 @@ import { createDshAdapter } from '../src/dsh-adapter.ts';
 import { createQuestionBridge, type QuestionBridge } from '../src/question-bridge.ts';
 import { opening, summary, requestId } from './fixtures/rc2.ts';
 import { legacyModule } from './fixtures/legacy-module.ts';
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { installedDsh } from './fixtures/installed-dsh.ts';
 
 // Real upstream services and Cordis tracing/injection, isolated from the host/profile.
 test('installed FileUploads seeds empty and legacy receipt budgets through its real Cordis context', { skip: !process.env.DSH_MOBILE_CORDIS_MODULE }, async t => {
-  const require = createRequire(process.env.DSH_MOBILE_CORDIS_MODULE!);
-  const load = (name: string) => import(pathToFileURL(require.resolve(name)).href);
+  const { load, mountAgents, createSession } = installedDsh(process.env.DSH_MOBILE_CORDIS_MODULE!);
   const { Context } = await load('@deepseek-ai/cordis');
   const { FileUploads } = await load('@deepseek-ai/dsh-client-file-upload');
-  const { SessionStore } = await load('@deepseek-ai/dsh-session');
-  const { AgentRegistry } = await load('@deepseek-ai/dsh-agent');
   const { AttachmentStore } = await load('@deepseek-ai/dsh-attachment');
   const { createScope } = await load('@deepseek-ai/dsh-scope');
   for (const prior of [0, 20]) await t.test(prior ? 'twenty actual 0.7.0 uploads survive replacement' : 'fresh service has no prior mobile module and admits files', async t => {
@@ -35,9 +31,10 @@ test('installed FileUploads seeds empty and legacy receipt budgets through its r
         return { attachmentId: randomUUID(), name: request.name, bytes };
       }
     }
-    for (const plugin of [SessionStore, AgentRegistry, MemoryAttachments, FileUploads]) await ctx.plugin(plugin);
-    const sessions = ctx.get('sessions'), agents = ctx.get('agents');
-    const session = sessions.create(summary.sessionId);
+    await mountAgents(ctx);
+    for (const plugin of [MemoryAttachments, FileUploads]) await ctx.plugin(plugin);
+    const agents = ctx.get('agents');
+    const session = await createSession(ctx, summary.sessionId);
     const agent: any = { id: session.id, session };
     const scope = createScope(ctx, agent); agent.ctx = scope.ctx;
     const detach = agents.enter(agent);

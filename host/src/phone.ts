@@ -1,7 +1,7 @@
 import { HostError } from './errors.ts';
 
 export const HOST_VERSION = '1.1.0';
-export interface PhoneCapabilities { steer: boolean; queue: boolean; rename: boolean; models: boolean; createModelSelection?: boolean; statistics?: boolean; questions: boolean; questionSkip?: boolean; fileDownload?: boolean; attachments: boolean }
+export interface PhoneCapabilities { steer: boolean; queue: boolean; rename: boolean; models: boolean; createModelSelection?: boolean; sessionModelSelection?: boolean; statistics?: boolean; questions: boolean; questionSkip?: boolean; fileDownload?: boolean; attachments: boolean }
 export interface SessionStatsProjection {
   turns: number; steps: number; llmMs: number; toolMs: number; ttftMs: number; ttftSteps: number; decodeMs: number; decodeTokens: number;
 }

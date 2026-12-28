@@ -12,14 +12,14 @@ export async function serve({ runtime, directories, runRoot, projectRoot, option
   const { HostError } = await import(pathToFileURL(path.join(projectRoot, 'host', 'dist', 'errors.js')).href);
   runtime.deterministic.serve = true;
   const workspace = { id: 'canary', name: 'Synthetic canary workspace', path: directories.workspace };
-  const adapter = await adapterModule.createDshAdapter({ dshVersion: runtime.version, sessionController: runtime.ctx.sessionController, agentPresets: runtime.ctx.get('agentPresets'), modelController: () => runtime.ctx.get('modelController'), workspaces: [workspace], pollIntervalMs: 100, throttleMs: 20 });
+  const adapter = await adapterModule.createDshAdapter({ dshVersion: runtime.version, sessionController: runtime.ctx.sessionController, agentPresets: runtime.ctx.get('agentPresets'), modelController: () => runtime.ctx.get('modelController'), checkModel: adapterModule.modelCheck(runtime.ctx.llm), workspaces: [workspace], pollIntervalMs: 100, throttleMs: 20 });
   // Reject non-synthetic input BEFORE it enters the real controller/durable history.
   const safeAdapter = {
     upstreamVersion: adapter.upstreamVersion,
     // Only what this graph really mounts: the model catalog, model selection and statistics. No uploads or questions.
     phoneCapabilities() {
-      const { models, createModelSelection, statistics } = adapter.phoneCapabilities();
-      return { attachments: false, questions: false, steer: false, queue: false, rename: false, models, createModelSelection, statistics };
+      const { models, createModelSelection, sessionModelSelection, statistics } = adapter.phoneCapabilities();
+      return { attachments: false, questions: false, steer: false, queue: false, rename: false, models, createModelSelection, sessionModelSelection, statistics };
     },
     models: adapter.models.bind(adapter),
     mutateSession(sessionId, mutation, signal, expectedWorkspaceId) {

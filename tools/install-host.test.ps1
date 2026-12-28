@@ -10,7 +10,7 @@ if (-not $CacheDirectory) {
 $cache=[IO.Path]::GetFullPath($CacheDirectory)
 $root=Join-Path $cache ([guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory -Path $root -Force
-$originalHome=$env:DSH_HOME; $originalLocal=$env:LOCALAPPDATA
+$originalHome=$env:DSH_HOME; $originalLocal=$env:LOCALAPPDATA; $originalUser=$env:USERPROFILE
 $installer=Join-Path $PSScriptRoot 'install-host.ps1'; $packager=Join-Path $PSScriptRoot 'package-host.ps1'
 $utf8=[Text.UTF8Encoding]::new($false)
 $checks=0; $watcher=$null
@@ -45,6 +45,17 @@ try {
     Check ((Get-FileHash -LiteralPath $zipA).Hash -ceq (Get-FileHash -LiteralPath $zipB).Hash) 'two builds produce byte-identical release zip'
     Invoke-Installer @{WhatIf=$true;Activate=$true} | Out-Host
     Check ((Patch) -ceq $unrelated -and -not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'DSHMobile'))) 'WhatIf makes no plugin/config/profile writes'
+    # Without DSH_HOME the installer looks where DSH itself does: ~/.dsh of a synthetic user.
+    $syntheticHome=$env:DSH_HOME; $env:DSH_HOME=''; $env:USERPROFILE=Join-Path $root 'synthetic-user'
+    $defaultHome=Join-Path $env:USERPROFILE '.dsh'; $null=New-Item -ItemType Directory -Path $env:USERPROFILE -Force
+    $failure=''
+    try { Invoke-Installer @{WhatIf=$true} | Out-Null } catch { $failure=$_.Exception.Message }
+    Check ($failure -like '*-DshHome*' -and -not (Test-Path -LiteralPath $defaultHome)) 'missing default DSH home names the parameter and creates nothing'
+    $null=New-Item -ItemType Directory -Path (Join-Path $defaultHome 'profiles/web') -Force
+    [IO.File]::WriteAllText((Join-Path $defaultHome 'profiles/web/package.json'),'{"name":"synthetic-web-profile","private":true}',$utf8)
+    $shown=Invoke-Installer @{WhatIf=$true} 6>&1 | Out-String
+    Check ($shown.Contains("DSH home: $defaultHome")) 'unset DSH_HOME resolves to ~/.dsh as DSH does'
+    $env:DSH_HOME=$syntheticHome; $env:USERPROFILE=$originalUser
     Invoke-Installer | Out-Host
     $private=Join-Path $env:LOCALAPPDATA 'DSHMobile/host'; $config=Join-Path $private 'host.json'
     $settings=[IO.File]::ReadAllText($config) | ConvertFrom-Json
@@ -146,6 +157,6 @@ setInterval(()=>{ if(busy)return; const text=fs.readFileSync(patch,'utf8'); cons
     Write-Host ("Installer synthetic tests: $checks passed. No real DSH profile, runtime, port or state accessed.")
 } finally {
     if ($watcher) { if (-not $watcher.HasExited) { $watcher.Kill(); $watcher.WaitForExit() }; $watcher.Dispose() }
-    $env:DSH_HOME=$originalHome; $env:LOCALAPPDATA=$originalLocal
+    $env:DSH_HOME=$originalHome; $env:LOCALAPPDATA=$originalLocal; $env:USERPROFILE=$originalUser
     # Preserve private synthetic evidence in the cache for inspection, never Git.
 }

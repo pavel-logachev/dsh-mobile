@@ -10,7 +10,7 @@ import { composeRuntime, officialLoader } from '../../tools/dsh-canary/compositi
 import { installIsolation, sanitizeEnvironment } from '../../tools/dsh-canary/isolation.mjs';
 import { PROMPTS, PROVIDER, MODEL } from '../../tools/dsh-canary/deterministic.mts';
 import { waitStarted } from '../../tools/dsh-canary/checks.mjs';
-import { createDshAdapter } from '../src/dsh-adapter.ts';
+import { createDshAdapter, modelCheck } from '../src/dsh-adapter.ts';
 import { FileStaging } from '../src/file-staging.ts';
 import { createQuestionBridge } from '../src/question-bridge.ts';
 
@@ -45,7 +45,7 @@ try {
     bridge = createQuestionBridge(listener => ctx.on('user-questions/request', listener, { global: true, prepend: true }));
     const resolveModel = deterministic.resolveModel.bind(deterministic);
     deterministic.resolveModel = async (...args) => ({ ...await resolveModel(...args), inputModalities: ['text', 'image'] });
-    adapter = await createDshAdapter({ dshVersion: runtime.version, sessionController: ctx.sessionController, workspaces: [{ id: 'w', name: 'Synthetic canary', path: directories.workspace }], fileUploads: ctx.fileUploads, attachments: ctx.attachments, modelInfo: (p, m, signal) => ctx.llm.resolveModelInfo(p, m, signal), modelController: () => ctx.get('modelController'), questionBridge: bridge, answerContinued: async (id, callId, answer) => { const result = await ctx.sessionController.resolveAgent(id); if ('error' in result) throw result.error; return ctx.userQuestions.answer(result.agent, callId, answer); } });
+    adapter = await createDshAdapter({ dshVersion: runtime.version, sessionController: ctx.sessionController, workspaces: [{ id: 'w', name: 'Synthetic canary', path: directories.workspace }], fileUploads: ctx.fileUploads, attachments: ctx.attachments, modelInfo: (p, m, signal) => ctx.llm.resolveModelInfo(p, m, signal), modelController: () => ctx.get('modelController'), checkModel: modelCheck(ctx.llm), questionBridge: bridge, answerContinued: async (id, callId, answer) => { const result = await ctx.sessionController.resolveAgent(id); if ('error' in result) throw result.error; return ctx.userQuestions.answer(result.agent, callId, answer); } });
     const signal = AbortSignal.timeout(20000);
     const { sessionId } = await adapter.createSession({ workspaceId: 'w', requestId: randomUUID() }, signal, 'w');
     await adapter.mutateSession(sessionId, { kind: 'rename', title: 'Synthetic phone canary' }, signal, 'w');

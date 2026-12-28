@@ -3,8 +3,8 @@ import { promptJournal } from './prompt-journal.ts';
 import type { OutcomePersistence } from './prompt-journal.ts';
 import { createQuestionBridge } from './question-bridge.ts';
 import type { QuestionServices } from './question-bridge.ts';
-import type { DshAdapterOptions } from './dsh-adapter.ts';
-import { createDshAdapter } from './dsh-adapter.ts';
+import type { DshAdapterOptions, DshModelRegistry } from './dsh-adapter.ts';
+import { createDshAdapter, modelCheck } from './dsh-adapter.ts';
 import type { DshAgentPresets, DshEvents, DshModelController, DshSessionController } from './dsh-adapter.ts';
 import { HostError } from './errors.ts';
 import { loadConfiguration, prepareConfiguration } from './config.ts';
@@ -27,7 +27,7 @@ export interface CompanionContext {
   fileUploads?: DshAdapterOptions['fileUploads'];
   attachments?: DshAdapterOptions['attachments'];
   userQuestions?: QuestionServices;
-  llm?: { resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<{ inputModalities?: readonly string[] }> };
+  llm?: DshModelRegistry & { resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<{ inputModalities?: readonly string[] }> };
   /** Inspected live state only, never used to authorize cwd or promote a Session. */
   sessions?: { get(id: string): LiveSession | undefined; list(): LiveSession[] };
   agents?: { get(id: string): LiveAgent | undefined; list(): LiveAgent[] };
@@ -116,7 +116,7 @@ export async function apply(ctx: CompanionContext, config: Config): Promise<() =
       ...(typeof persistence()?.open === 'function' ? { promptJournal: promptJournal(() => { const backend = persistence(); return typeof backend?.open === 'function' ? backend as OutcomePersistence : undefined; }) } : {}),
       ...(fileUploads ? { fileUploads } : {}), ...(attachments ? { attachments } : {}),
       modelController: () => ctx.get ? ctx.get('modelController') : ctx.modelController,
-      ...(llm ? { modelInfo: (provider, model, signal) => llm.resolveModelInfo(provider, model, signal) } : {}),
+      ...(llm ? { modelInfo: (provider, model, signal) => llm.resolveModelInfo(provider, model, signal), checkModel: modelCheck(llm) } : {}),
       ...(questions ? { questionBridge: questions, answerContinued: async (sessionId, callId, answer) => {
         const resolved = await ctx.sessionController.resolveAgent!(sessionId);
         if ('error' in resolved) throw resolved.error;

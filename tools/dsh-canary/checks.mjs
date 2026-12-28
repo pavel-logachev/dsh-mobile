@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { PROMPTS, ANSWERS, PROVIDER, MODEL } from './deterministic.mts';
+import { PROMPTS, ANSWERS, PROVIDER, MODEL, CHOSEN_MODEL, CHOSEN_EFFORT } from './deterministic.mts';
 
 const signal = () => new AbortController().signal;
 function text(record) {
@@ -133,10 +133,31 @@ export async function coldChecks(runtime, sessionId) {
   return { checks: ['cold-list', 'opening-follow-return-before-promotion', 'cold-page/projections/inspect', 'zero-activation-zero-llm'], result: normalized(snapshot) };
 }
 
-/** Real catalog owner, real selectModel and real statistics projections; no model call. */
+/** 0.2.0 and 0.2.1 Agents have no session-scoped choice, so selectModel also saves the default there. */
+const keepsModelDefault = version => !version.startsWith('0.2.0-') && !version.startsWith('0.2.1-');
+/** Record every write of the DSH default model, without letting one reach the owner. */
+export function watchModelDefault(ctx) {
+  const owner = ctx.agentDefaultModel.constructor.prototype, original = owner.saveSelection, saves = [];
+  owner.saveSelection = async function (selection) { saves.push(selection); };
+  return { saves, restore() { owner.saveSelection = original; } };
+}
+/** Run one held synthetic turn and return the model and effort DSH really called with. */
+async function requestedBy(runtime, adapter, workspace, sessionId) {
+  const { ctx, deterministic } = runtime, before = deterministic.requested.length;
+  const started = new Promise(resolve => { const onStarted = kind => { if (kind === 'mobile') { deterministic.events.off('started', onStarted); resolve(); } }; deterministic.events.on('started', onStarted); });
+  await adapter.prompt(sessionId, PROMPTS.mobile, randomUUID(), signal(), workspace.id);
+  await started;
+  deterministic.release('mobile');
+  await ctx.agents.get(sessionId).whenIdle();
+  const requests = deterministic.requested.slice(before);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].sessionId, sessionId);
+  return { model: requests[0].model, reasoningEffort: requests[0].reasoningEffort };
+}
+
+/** Real catalog owner, real session-scoped model choice and real statistics projections. */
 async function modelAndStatisticsChecks(runtime, adapter, workspace, used) {
   const { ctx, deterministic } = runtime, checks = [];
-  const calls = deterministic.calls;
   // 0.2.0/0.2.1 graphs mount neither the catalog owner nor the read models.
   if (runtime.mounted.includes('dsh-session-stats')) {
     assert.equal(used.statistics?.sessionStats?.turns, 2, 'Real sessionStats counts the completed and the cancelled turn');
@@ -144,29 +165,56 @@ async function modelAndStatisticsChecks(runtime, adapter, workspace, used) {
     assert.equal(used.statistics.sessionCost, undefined, 'No official package publishes a session cost');
     checks.push('mobile-statistics-real-projections');
   }
-  const capabilities = adapter.phoneCapabilities();
+  const capabilities = adapter.phoneCapabilities(), scoped = keepsModelDefault(runtime.version);
   assert.equal(capabilities.models, true, 'The model catalog is reachable on every verified version');
   assert.equal(capabilities.createModelSelection, true);
+  assert.equal(capabilities.sessionModelSelection, scoped);
   const catalog = await adapter.models(signal());
-  assert.deepEqual(catalog.items.map(item => [item.provider, item.id]), [[PROVIDER, MODEL]]);
+  assert.deepEqual(catalog.items.map(item => [item.provider, item.id]), [[PROVIDER, MODEL], [PROVIDER, CHOSEN_MODEL]]);
   assert.deepEqual(catalog.default, { provider: PROVIDER, model: MODEL });
-  const requestId = randomUUID(), model = { provider: PROVIDER, model: MODEL };
-  const created = await adapter.createSession({ workspaceId: workspace.id, requestId, model }, signal(), workspace.id);
-  const selected = await adapter.snapshot(created.sessionId, signal());
-  assert.deepEqual(selected.session.model, { provider: PROVIDER, id: MODEL });
-  assert.ok(ctx.sessions.get(created.sessionId).snapshotEvents().some(event => event.type === 'model/selection'), 'The selection is durable in the real session log');
-  const before = ctx.sessions.list().length;
-  await assert.rejects(adapter.createSession({ workspaceId: workspace.id, requestId: randomUUID(), model: { provider: PROVIDER, model: 'missing' } }, signal(), workspace.id), { code: 'invalid_request' });
-  assert.equal(ctx.sessions.list().length, before, 'An unknown model never creates a session');
-  assert.equal(deterministic.calls, calls, 'Catalog and selection never call a model');
-  checks.push('mobile-model-catalog-real-owner', 'mobile-create-with-model-real-selectModel');
-  return checks;
+  checks.push('mobile-model-catalog-real-owner');
+
+  const chosen = { provider: PROVIDER, model: CHOSEN_MODEL, reasoningEffort: CHOSEN_EFFORT };
+  const create = model => adapter.createSession({ workspaceId: workspace.id, requestId: randomUUID(), ...(model ? { model } : {}) }, signal(), workspace.id);
+  const choices = id => ctx.sessions.get(id).snapshotEvents().filter(event => event.type === 'model/selection');
+  const calls = deterministic.calls, owner = watchModelDefault(ctx);
+  try {
+    const created = await create(chosen);
+    assert.deepEqual((await adapter.snapshot(created.sessionId, signal())).session.model, { provider: PROVIDER, id: CHOSEN_MODEL, reasoningEffort: CHOSEN_EFFORT });
+    assert.equal(choices(created.sessionId).length, 1, 'The choice is durable in the real session log');
+    const existing = await create();
+    await adapter.mutateSession(existing.sessionId, { kind: 'model', ...chosen }, signal(), workspace.id);
+    assert.equal(choices(existing.sessionId).at(-1).type, 'model/selection');
+    const before = ctx.sessions.list().length;
+    for (const wrong of [{ provider: PROVIDER, model: 'missing' }, { ...chosen, reasoningEffort: 'missing' }]) {
+      await assert.rejects(create(wrong), { code: 'invalid_request' });
+      await assert.rejects(adapter.mutateSession(existing.sessionId, { kind: 'model', ...wrong }, signal(), workspace.id), { code: 'invalid_request' });
+    }
+    assert.equal(ctx.sessions.list().length, before, 'An unknown model or effort never creates a session');
+    assert.equal(deterministic.calls, calls, 'Catalog and selection never call a model');
+    checks.push('mobile-create-with-model-durable-in-session', 'mobile-change-model-durable-in-session');
+    if (!scoped) return checks;
+
+    assert.deepEqual(owner.saves, [], 'A choice on the phone never writes the DSH default model');
+    assert.deepEqual(ctx.agentDefaultModel.currentSelection(), { provider: PROVIDER, model: MODEL });
+    const wanted = { model: CHOSEN_MODEL, reasoningEffort: CHOSEN_EFFORT };
+    assert.deepEqual(await requestedBy(runtime, adapter, workspace, created.sessionId), wanted, 'The new chat really calls the chosen model and effort');
+    assert.deepEqual(await requestedBy(runtime, adapter, workspace, existing.sessionId), wanted, 'The changed chat really calls the chosen model and effort');
+    const other = await create();
+    assert.equal((await requestedBy(runtime, adapter, workspace, other.sessionId)).model, MODEL, 'Another chat keeps the default');
+    // Positive control: the same watcher does see the write SessionController.selectModel makes.
+    await ctx.sessionController.selectModel({ sessionId: other.sessionId, ...chosen });
+    assert.deepEqual(owner.saves, [chosen]);
+    checks.push('mobile-chosen-model-really-called', 'mobile-model-choice-keeps-dsh-default');
+    return checks;
+  } finally { owner.restore(); }
 }
 
 export async function adapterChecks(runtime, module, workspace, coldSessionId) {
   const { ctx, deterministic } = runtime;
   const adapter = await module.createDshAdapter({ dshVersion: runtime.version, sessionController: ctx.sessionController, agentPresets: ctx.get('agentPresets'), workspaces: [workspace], pollIntervalMs: 100, throttleMs: 10,
     modelController: () => ctx.get('modelController'),
+    checkModel: module.modelCheck(ctx.llm),
     sessionHeader: async (id, signal) => (await ctx.sessionPersistence.stat(id, { signal }))?.header,
     promptJournal: { open: (id, signal) => ctx.sessionPersistence.open(id, 'read', { signal }) },
     sessionStatus: id => ({ running: ctx.agents.get(id)?.status === 'running', updatedAt: ctx.sessions.get(id)?.header.createdAt ?? 0 }) });

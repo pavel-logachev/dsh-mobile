@@ -4,23 +4,23 @@ import { createQuestionBridge } from '../src/question-bridge.ts';
 import { answerSyntax, validateAnswer, questionsOf } from '../src/phone.ts';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { installedDsh } from './fixtures/installed-dsh.ts';
 
 const question = questionsOf([{ callId: 'synthetic-call', state: 'open', questions: [{ id: 'q', header: 'Synthetic', question: 'Choose one', options: [{ label: 'A' }, { label: 'B' }] }] }])[0]!;
 const answer = { answers: [{ id: 'q', selected: ['A'] }] };
 
 // Match the installed legacy tool's public request, not a hand-built wait.callId.
 test('real legacy ask_user_question exposes distinct mobile waits and returns the phone answer', { skip: !process.env.DSH_MOBILE_CORDIS_MODULE, timeout: 10000 }, async t => {
-  const require = createRequire(process.env.DSH_MOBILE_CORDIS_MODULE!);
-  const load = (name: string) => import(pathToFileURL(require.resolve(name)).href);
+  const { load, mountAgents, createSession } = installedDsh(process.env.DSH_MOBILE_CORDIS_MODULE!);
   const { Context } = await load('@deepseek-ai/cordis');
-  const { AgentRegistry } = await load('@deepseek-ai/dsh-agent');
   const { UserQuestionService } = await load('@deepseek-ai/dsh-user-questions');
   const { createScope } = await load('@deepseek-ai/dsh-scope');
   const toolPlugin = await load('@deepseek-ai/dsh-tool-ask-user');
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
-  await ctx.plugin(AgentRegistry); await ctx.plugin(UserQuestionService);
-  const agent: any = { id: 'synthetic-session', session: { id: 'synthetic-session' } };
+  await mountAgents(ctx); await ctx.plugin(UserQuestionService);
+  const session = await createSession(ctx, 'synthetic-session');
+  const agent: any = { id: session.id, session };
   const scope = createScope(ctx, agent); agent.ctx = scope.ctx;
   const detach = ctx.get('agents').enter(agent);
   t.after(async () => { detach(); await scope.dispose(); });
