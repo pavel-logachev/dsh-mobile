@@ -60,7 +60,7 @@ $registryLocal = Join-Path $testRoot 'registry-local'
 $result = Invoke-Setup $registryLocal -Initialize -ScopeFile ''
 if ($result.code -ne 0) { throw 'Registry-default setup failed (output intentionally omitted).' }
 $registryConfig = [IO.File]::ReadAllText((Join-Path $registryLocal 'DSHMobile/host/host.json')) | ConvertFrom-Json
-if ($registryConfig.workspaceSource -cne 'dsh-registry' -or $registryConfig.workspaces.Count -ne 0 -or $registryConfig.dshVersion -cne '0.2.1-alpha.1') { throw 'Missing subset file must choose the declared registry mode, not a guessed workspace.' }
+if ($registryConfig.workspaceSource -cne 'dsh-registry' -or $registryConfig.workspaces.Count -ne 0 -or $registryConfig.dshVersion -cne '0.4.0-rc.1') { throw 'Missing subset file must choose the declared registry mode, not a guessed workspace.' }
 $result = Invoke-Setup $registryLocal -ScopeFile ''
 if ($result.code -ne 0) { throw 'Registry repeat verification failed.' }
 Write-Host 'PASS: registry mode is the default and verifies without a guessed project path.'

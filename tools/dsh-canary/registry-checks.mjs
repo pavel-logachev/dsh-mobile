@@ -5,6 +5,47 @@ import { request } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assertOwnedPath } from './safety.mjs';
+import { waitStarted } from './checks.mjs';
+import { PROMPTS, ANSWERS } from './deterministic.mts';
+
+/** One real accounted turn over HTTP, then the 0.4.0 session accounts that replaced folder ownership. */
+async function accountedTurnChecks({ runtime, call, token, session, workspaces, sessions }) {
+  const { ctx, deterministic } = runtime, { sessionId, workspaceId } = session;
+  const requestId = randomUUID();
+  const sent = await call(`/sessions/${sessionId}/messages`, token, { requestId, text: PROMPTS.mobile });
+  assert.ok([200, 202].includes(sent.status) && sent.body.status !== 'rejected', `Prompt admitted (${sent.status} ${sent.body.status})`);
+  await waitStarted(deterministic, 'mobile');
+  deterministic.release('mobile');
+  await ctx.agents.get(sessionId).whenIdle();
+  const chat = await call(`/sessions/${sessionId}`, token);
+  assert.equal(chat.status, 200);
+  assert.ok(chat.body.messages.some(message => message.text === ANSWERS.mobile));
+  assert.equal(chat.body.notice, undefined, 'Every durable record of a real accounted turn is understood');
+  assert.equal(chat.body.session.workspaceId, workspaceId);
+  const types = new Set(ctx.sessions.get(sessionId).snapshotEvents().map(event => event.type));
+  const checks = ['registry-http-prompt-real-accounted-turn'];
+  const { environments } = ctx.workspaceRegistry;
+  assert.equal(types.has('environment/change'), environments !== undefined, 'environment/change appears exactly with 0.4.0 environments');
+  if (!environments) return checks;
+  checks.push('registry-040-environment-change-record');
+  // Real 0.4.0 lets another workspace start in the same folder. The account, not the folder, decides.
+  const [, beta, gamma] = workspaces;
+  const gammaFolder = environments.mainDirectory(gamma.defaultEnvironmentId), betaFolder = environments.mainDirectory(beta.defaultEnvironmentId);
+  const owned = async id => (await call(`/sessions?workspaceId=${id}`, token)).body.items.map(row => row.id);
+  await environments.setResources(gamma.defaultEnvironmentId, [{ kind: 'dir', path: betaFolder }]);
+  assert.equal((await call('/workspaces', token)).body.items.length, 3);
+  assert.deepEqual(await owned(gamma.id), [sessions[2].sessionId]);
+  assert.ok(!(await owned(beta.id)).includes(sessions[2].sessionId));
+  await environments.setResources(gamma.defaultEnvironmentId, [{ kind: 'dir', path: gammaFolder }]);
+  checks.push('registry-040-shared-folder-accounts');
+  await gamma.detachSession(sessions[2].sessionId); await beta.attachSession(sessions[2].sessionId);
+  assert.ok((await owned(beta.id)).includes(sessions[2].sessionId), 'The phone follows a session moved between workspaces');
+  assert.deepEqual(await owned(gamma.id), []);
+  await beta.detachSession(sessions[2].sessionId); await gamma.attachSession(sessions[2].sessionId);
+  assert.deepEqual(await owned(gamma.id), [sessions[2].sessionId]);
+  checks.push('registry-040-moved-session-follows-account');
+  return checks;
+}
 
 /** Real installed Loader/Include patch, services and controller; no live profile. */
 export async function registryChecks({ runtime, loader, directories, runRoot, projectRoot, options }) {
@@ -141,6 +182,7 @@ export async function registryChecks({ runtime, loader, directories, runRoot, pr
     await controller.insertBefore({ workspaceId: workspaces[0].id });
     assert.deepEqual((await call('/workspaces', token)).body.items, (await baseline()).items.map(row => ({ id: row.workspaceId, name: row.title, canExecute: true })));
     assert.equal(deterministic.calls, 0, 'Registry list/create does not call a model');
+    const accounted = await accountedTurnChecks({ runtime, call, token, session: sessions[1], workspaces, sessions });
     const { subagentChecks } = await import('./subagent-checks.mjs');
     const children = await subagentChecks(runtime, loader, projectRoot, directories.workspace, async (parentId, count, hiddenChildId) => {
       // Exercise the actual profile-insert plugin's fresh ctx.get live services.
@@ -159,7 +201,9 @@ export async function registryChecks({ runtime, loader, directories, runRoot, pr
     // controller throw stub. The profile plugin must use header-only stat on
     // failure and keep the same hiding envelope for GET and SSE.
     const brokenId = `session-broken-body-${randomUUID()}`;
-    const brokenHandle = await ctx.sessionPersistence.create({ version: 4, id: brokenId, createdAt: Date.now(), cwd: workspaces[1].path, isSeeded: false });
+    const { environments } = ctx.workspaceRegistry;
+    const betaFolder = environments ? environments.mainDirectory(workspaces[1].defaultEnvironmentId) : workspaces[1].path;
+    const brokenHandle = await ctx.sessionPersistence.create({ version: 4, id: brokenId, createdAt: Date.now(), cwd: betaFolder, isSeeded: false });
     await brokenHandle.flush(); await brokenHandle.close();
     let journal;
     for (const project of await readdir(directories.sessions)) {
@@ -195,7 +239,7 @@ export async function registryChecks({ runtime, loader, directories, runRoot, pr
     // The catalog omits an unsupported generation, while stat() throws. Failure
     // admission must hide this unreadable header even for an allowed workspace.
     const futureJournal = assertOwnedPath(runRoot, path.join(path.dirname(journal), 'session.v999.jsonl'));
-    await writeFile(futureJournal, JSON.stringify({ version: 999, id: brokenId, createdAt: Date.now(), cwd: workspaces[1].path, isSeeded: false }) + '\n', { flag: 'wx' });
+    await writeFile(futureJournal, JSON.stringify({ version: 999, id: brokenId, createdAt: Date.now(), cwd: betaFolder, isSeeded: false }) + '\n', { flag: 'wx' });
     await controller.unarchiveSession({ sessionId: brokenId });
     await assert.rejects(ctx.sessionPersistence.stat(brokenId), 'Point stat rejects the unreadable future header');
     assert.equal((await ctx.sessionController.list({}, abort.signal)).items.some(row => row.sessionId === brokenId), false, 'Installed listing hides an unreadable header');
@@ -224,7 +268,7 @@ export async function registryChecks({ runtime, loader, directories, runRoot, pr
     assert.equal(companion.fiber.state, 4, 'Companion fiber fully disposed');
     assert.equal(options.isolation.activeListeners, 0, 'Owned listener closed on profile disposal');
     abort.abort();
-    return { checks: ['real-loader-file-url-profile-insert', 'same-realm-registry-get-without-inject', 'three-real-registry-workspaces', 'registry-http-workspaces-and-sessions', 'per-workspace-session-filter', 'registry-create-attaches-session', 'registry-create-requestId-dedup', 'registry-live-rename-order-archive', 'registry-loss-fails-closed-http-503', 'profile-plugin-disposal-closes-listener', 'registry-zero-llm-calls-before-child-canary', 'real-profile-child-summary/snapshot', 'cold-broken-body-denied-get/sse-404', 'cold-broken-body-archived-get/sse-404', 'cold-broken-body-permitted-get/sse-safe-500', 'cold-unreadable-header-stat-throws-list-omits', 'cold-unreadable-header-denied/permitted-get/sse-404', ...children.checks], result: { workspaces: expectedProjects, sessions, createdSessionId: receipt.result.sessionId, http: { workspaces: projects.status, sessions: listed.status }, registryPresent: true, tracingProxyIdentityStable: false, sameRealm: true } };
+    return { checks: ['real-loader-file-url-profile-insert', 'same-realm-registry-get-without-inject', 'three-real-registry-workspaces', 'registry-http-workspaces-and-sessions', 'per-workspace-session-filter', 'registry-create-attaches-session', 'registry-create-requestId-dedup', 'registry-live-rename-order-archive', 'registry-loss-fails-closed-http-503', 'profile-plugin-disposal-closes-listener', 'registry-zero-llm-calls-before-child-canary', ...accounted, 'real-profile-child-summary/snapshot', 'cold-broken-body-denied-get/sse-404', 'cold-broken-body-archived-get/sse-404', 'cold-broken-body-permitted-get/sse-safe-500', 'cold-unreadable-header-stat-throws-list-omits', 'cold-unreadable-header-denied/permitted-get/sse-404', ...children.checks], result: { workspaces: expectedProjects, sessions, createdSessionId: receipt.result.sessionId, http: { workspaces: projects.status, sessions: listed.status }, registryPresent: true, tracingProxyIdentityStable: false, sameRealm: true } };
   } finally {
     admin?.close();
     await loaderFiber.dispose();

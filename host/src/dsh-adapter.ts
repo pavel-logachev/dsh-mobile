@@ -2,8 +2,8 @@ import { PhoneProjection, sessionModel, mutationAnswer } from './phone-projectio
 import { derivePromptOutcomes, provenTerminal, restorePromptCheckpoint } from './prompt-outcomes.ts';
 import type { PromptJournal, PromptLookup, OutcomeCheckpoint } from './prompt-outcomes.ts';
 import { createHash } from 'node:crypto';
-import { attachmentRefs, questionsOf, queueOf, record, validateAnswer, safeFileMime, UPLOAD_LIMIT, IMAGE_MIMES } from './phone.ts';
-import type { PendingQuestion, SessionMutation, ModelCatalog, ModelSelection, PromptOptions, UploadedAttachment, AttachmentRef, ImageMime } from './phone.ts';
+import { attachmentRefs, questionsOf, queueOf, record, validateAnswer, safeFileMime, UPLOAD_LIMIT, IMAGE_MIMES, projectStatistics } from './phone.ts';
+import type { PendingQuestion, SessionMutation, ModelCatalog, ModelSelection, PromptOptions, UploadedAttachment, AttachmentRef, ImageMime, SessionStatistics } from './phone.ts';
 import type { QuestionBridge } from './question-bridge.ts';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
@@ -51,18 +51,25 @@ export interface DshSessionSummary {
   readonly parentSessionId?: string;
   readonly projections?: { readonly values: Readonly<Record<string, unknown>> };
 }
+export interface DshModelCatalog {
+  default?: ModelSelection;
+  groups: readonly { id: string; models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string; name: string }[]; defaultEffort?: string } }[] }[];
+}
+export interface DshModelController { catalog(): Promise<DshModelCatalog>; }
 export interface DshSessionController {
   list(request: Record<string, never>, signal: AbortSignal): Promise<{ readonly items: readonly DshSessionSummary[] }>;
   follow(request: { address: { kind: 'session'; sessionId: string }; assistantStream: true; maxMessages: number }, signal: AbortSignal): AsyncIterable<unknown>;
-  /** Cold-safe rc.2 backward page, pinned to the corresponding follow cursor. */
-  page(request: { address: { kind: 'session'; sessionId: string }; throughSeq: number; beforeSeq: number; maxMessages: number }, signal: AbortSignal): Promise<unknown>;
+  /** Cold-safe backward page, pinned to the corresponding follow cursor. 0.4.0 removed the
+   * deprecated `page` alias; `events` is the same read and exists since 0.2.2. */
+  events?(request: { address: { kind: 'session'; sessionId: string }; throughSeq: number; beforeSeq: number; maxMessages: number }, signal: AbortSignal): Promise<unknown>;
+  page?(request: { address: { kind: 'session'; sessionId: string }; throughSeq: number; beforeSeq: number; maxMessages: number }, signal: AbortSignal): Promise<unknown>;
   projections(request: { sessionId: string }, signal: AbortSignal): Promise<unknown>;
   create(request: ({ cwd: string; workspaceId?: never } | { workspaceId: string; cwd?: never }) & { sessionId: string; agentPreset?: string }): Promise<{ sessionId: string }>;
   prompt(request: { requestId: string; sessionId: string; mode: 'queue' | 'steer'; content: readonly ({ type: 'text'; text: string } | { type: 'image'; mediaType: ImageMime; data: string; name?: string } | { type: 'file'; receiptId: string })[] }, signal: AbortSignal): Promise<unknown>;
   resolveAgent?(sessionId: string): Promise<{ agent: unknown } | { error: unknown }>;
   rename?(request: { sessionId: string; title: string }): Promise<unknown>;
   updateQueue?(request: { sessionId: string; itemId: string; action: { kind: 'remove' | 'steer' } }): Promise<unknown>;
-  modelCatalog?(): Promise<{ default: ModelSelection; groups: readonly { id: string; models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string; name: string }[] } }[] }[] }>;
+  modelCatalog?(): Promise<DshModelCatalog>;
   selectModel?(request: ModelSelection & { sessionId: string }): Promise<unknown>;
   attachment?(request: { sessionId: string; attachmentId: string }): Promise<{ attachment: { attachmentId: string; mediaType: ImageMime; bytes: number; name?: string }; data: string }>;
   cancel(request: { sessionId: string }): unknown;
@@ -81,6 +88,9 @@ export interface DshAdapterOptions {
   /** Explicit operator-declared version, NOT automatically discovered or inferred from method names. */
   dshVersion: string;
   sessionController: DshSessionController;
+  /** Since 0.2.3 the catalog lives in the modelController service, not the SessionController.
+   * Looked up on every use: the service may start after, or be replaced under, the companion. */
+  modelController?: () => DshModelController | undefined;
   agentPresets?: DshAgentPresets;
   questionBridge?: QuestionBridge;
   answerContinued?: (sessionId: string, callId: string, answer: import('./phone.ts').QuestionAnswer) => Promise<boolean>;
@@ -157,7 +167,8 @@ function receiptBudget(service: object): ReceiptBudget {
   }
   return budget;
 }
-interface CanonicalWorkspace extends WorkspaceConfig { key: string }
+/** byPath keeps the FIRST workspace in display order, as upstream resolveByPath does when several start in one folder. */
+interface WorkspaceIndex { byId: ReadonlyMap<string, WorkspaceConfig>; byPath: ReadonlyMap<string, WorkspaceConfig> }
 interface WireEvent { type: string; seq: number; time: number; data: unknown; ignorable?: true; surfaceOp?: unknown }
 interface SurfaceNode { seq: number; message?: ChatMessage }
 interface Provisional { id: string; turn: number; step: number; nextIndex: number; createdAt: number; bytes: number; blocks: Map<number, string> }
@@ -177,6 +188,8 @@ const KNOWN_LOG_TYPES = new Set([
   'web/deepseek-search-llm-request', 'workspace/changes',
   // 0.2.2 / 0.2.3 / 0.3.0 non-surface durable facts: preserve cursor, never expose workspace host or card payloads.
   'team/mode', 'action-cards/decision', 'workspace-root/change',
+  // 0.4.0 records the followed workspace environment in EVERY accounted session's first turn.
+  'environment/change',
 ]);
 const WAIT_NOTICE = 'A question or approval needs attention in DSH on the desktop. Mobile answers are not supported.';
 const UNKNOWN_NOTICE = 'This DSH history contains an unsupported event. Open the desktop to view the authoritative conversation.';
@@ -265,6 +278,7 @@ class Transcript {
   private retentionCut = false;
   private phoneInbox: Record<string, unknown> = {};
   private phoneQuestions: PendingQuestion[] = [];
+  private statistics: SessionStatistics | undefined;
   phoneSnapshot(): HostSnapshot {
     const snapshot = this.snapshot();
     if (this.unsupported || this.gap || this.historyCut) return snapshot;
@@ -281,6 +295,7 @@ class Transcript {
     this.retentionCut = retentionCut;
     if (retentionCut) { this.historyCut = true; this.hasMore = true; }
     const values = object(object(frame.projections)?.values);
+    this.statistics = projectStatistics(values);
     this.phoneInbox = retentionCut ? {} : structuredClone(object(values?.inbox) ?? {});
     this.phoneQuestions = retentionCut ? [] : questionsOf(object(values?.userQuestions)?.active);
     if (typeof values?.title === 'string') this.session.title = retentionCut ? boundedTitle(values.title) : values.title;
@@ -492,6 +507,7 @@ class Transcript {
       ...(knownActivity && this.running && this.turn ? { activityDetail: { turnStartedAt: this.turn.startedAt, ...([...this.calls.values()].at(-1) ? { tool: [...this.calls.values()].at(-1)! } : {}) } } : {}),
       ...(this.unsupported ? { notice: UNKNOWN_NOTICE } : this.historyCut ? { notice: HISTORY_CUT_NOTICE } : this.gap ? { notice: GAP_NOTICE } : waiting ? { notice: WAIT_NOTICE } : {}),
       ...(this.failure ? { failure: { ...this.failure } } : {}),
+      ...(this.statistics ? { statistics: structuredClone(this.statistics) } : {}),
     };
   }
 }
@@ -607,7 +623,7 @@ export class DshAdapter implements HostAdapter {
     this.retirementReads.clear();
   }
   private signal(signal: AbortSignal): AbortSignal { return AbortSignal.any([signal, this.lifetime.signal]); }
-  private async workspaceMap(): Promise<{ workspaces: ReadonlyMap<string, CanonicalWorkspace>; view: readonly WorkspaceConfig[] }> {
+  private async workspaceMap(): Promise<{ workspaces: WorkspaceIndex; view: readonly WorkspaceConfig[] }> {
     const view = await this.source.list();
     const signature = JSON.stringify(view);
     if (signature !== this.historyScope) {
@@ -617,10 +633,12 @@ export class DshAdapter implements HostAdapter {
     const archived = this.source.archivedSessionIds();
     for (const [id, entry] of this.history) if ((this.source.isCurrent && !this.source.isCurrent(entry.view)) || archived.has(id)) this.evictHistory(id);
     for (const [id, flight] of this.historyFlights) if ((this.source.isCurrent && !this.source.isCurrent(flight.view)) || archived.has(id)) this.detachHistory(id, flight);
-    return { view, workspaces: new Map(view.map(item => [workspacePathKey(item.path), { ...item, key: workspacePathKey(item.path) }])) };
+    const byPath = new Map<string, WorkspaceConfig>();
+    for (const item of view) if (!byPath.has(workspacePathKey(item.path))) byPath.set(workspacePathKey(item.path), item);
+    return { view, workspaces: { byId: new Map(view.map(item => [item.id, item])), byPath } };
   }
   private checkCurrent(view: readonly WorkspaceConfig[], sessionId?: string): void {
-    if ((this.source.isCurrent && !this.source.isCurrent(view)) || (sessionId && this.source.archivedSessionIds().has(sessionId))) {
+    if ((this.source.isCurrent && !this.source.isCurrent(view, sessionId)) || (sessionId && this.source.archivedSessionIds().has(sessionId))) {
       if (sessionId) this.evictHistory(sessionId);
       throw new HostError('not_found');
     }
@@ -637,11 +655,16 @@ export class DshAdapter implements HostAdapter {
     }
     return value;
   }
-  private async workspace(cwd: unknown, workspaces: ReadonlyMap<string, CanonicalWorkspace>, paths?: Map<string, Promise<string | undefined>>): Promise<CanonicalWorkspace | undefined> {
-    const key = await this.canonical(cwd, paths);
-    return key === undefined ? undefined : workspaces.get(key);
+  /** The registry's own session account wins (0.4.0: a session belongs to the workspace that lists it,
+   * whatever folder it works in). An owner outside the visible view hides the session: the folder is
+   * a fallback for unaccounted sessions only, never a second opinion on an accounted one. */
+  private async workspace(sessionId: string, cwd: unknown, { workspaces, view }: { workspaces: WorkspaceIndex; view: readonly WorkspaceConfig[] }): Promise<WorkspaceConfig | undefined> {
+    const owner = this.source.sessionOwner?.(view, sessionId);
+    if (owner !== undefined) return workspaces.byId.get(owner);
+    const key = await this.canonical(cwd);
+    return key === undefined ? undefined : workspaces.byPath.get(key);
   }
-  private toSession(row: DshSessionSummary, workspace: CanonicalWorkspace): HostSession {
+  private toSession(row: DshSessionSummary, workspace: WorkspaceConfig): HostSession {
     return { id: row.sessionId, title: typeof row.projections?.values.title === 'string' ? row.projections.values.title : '', workspaceId: workspace.id, updatedAt: row.updatedAt, running: row.running, ...(typeof row.blank === 'boolean' ? { blank: row.blank } : {}), waitingForAnswer: questionsOf(record(row.projections?.values.userQuestions)?.active).length > 0 || (this.options.questionBridge?.pending(row.sessionId).length ?? 0) > 0, ...(row.projections?.values.modelSelection !== undefined ? { model: sessionModel(record(row.projections.values.modelSelection)?.next) } : {}) };
   }
   private async permitted(sessionId: string, signal: AbortSignal, expectedWorkspaceId?: string): Promise<{ row: DshSessionSummary; session: HostSession; view: readonly WorkspaceConfig[] }> {
@@ -649,8 +672,8 @@ export class DshAdapter implements HostAdapter {
     signal.throwIfAborted();
     const rows = await this.options.sessionController.list({}, signal);
     const row = rows.items.find((item) => item.sessionId === sessionId && item.origin !== 'subagent');
-    const { workspaces, view } = await this.workspaceMap();
-    const workspace = row && !this.source.archivedSessionIds().has(sessionId) && await this.workspace(row.cwd, workspaces);
+    const scope = await this.workspaceMap(), { view } = scope;
+    const workspace = row && !this.source.archivedSessionIds().has(sessionId) && await this.workspace(sessionId, row.cwd, scope);
     signal.throwIfAborted();
     this.checkCurrent(view, sessionId);
     if (!row || !workspace || (expectedWorkspaceId !== undefined && workspace.id !== expectedWorkspaceId)) { this.evictHistory(sessionId); throw new HostError('not_found'); }
@@ -674,13 +697,20 @@ export class DshAdapter implements HostAdapter {
     // an old authorization binding. Many sessions share a cwd, so deduplicate
     // only within this bounded list operation, never across requests.
     const paths = new Map<string, Promise<string | undefined>>();
-    for (const row of rows.items) {
-      if (row.origin === 'subagent' || archived.has(row.sessionId)) continue;
-      const workspace = await this.workspace(row.cwd, workspaces, paths);
-      if (workspace) sessions.push(this.toSession(row, workspace));
-    }
+    const folders = new Map<string, string | undefined>();
+    const eligible = rows.items.filter(row => row.origin !== 'subagent' && !archived.has(row.sessionId));
+    const accounted = this.source.sessionOwners?.();
+    for (const row of eligible) if (accounted?.(row.sessionId) === undefined) folders.set(row.sessionId, await this.canonical(row.cwd, paths));
     active.throwIfAborted();
     this.checkCurrent(view);
+    // Accounts may change while folders resolve. Bind every row in one synchronous
+    // pass over the current accounts, so a moved session is never listed under its old owner.
+    const owners = this.source.sessionOwners?.();
+    for (const row of eligible) {
+      const owner = owners?.(row.sessionId), folder = folders.get(row.sessionId);
+      const workspace = owner !== undefined ? workspaces.byId.get(owner) : folder === undefined ? undefined : workspaces.byPath.get(folder);
+      if (workspace) sessions.push(this.toSession(row, workspace));
+    }
     const visible = new Set(sessions.map(session => session.id));
     for (const id of this.history.keys()) if (!visible.has(id)) this.evictHistory(id);
     for (const [id, flight] of this.historyFlights) if (!visible.has(id)) this.detachHistory(id, flight);
@@ -701,8 +731,8 @@ export class DshAdapter implements HostAdapter {
     const header = object(await this.options.sessionHeader(sessionId, active));
     active.throwIfAborted();
     if (!header || header.id !== sessionId || header.origin === 'subagent') throw new HostError('not_found');
-    const { workspaces, view } = await this.workspaceMap();
-    const workspace = await this.workspace(header.cwd, workspaces);
+    const scope = await this.workspaceMap(), { view } = scope;
+    const workspace = await this.workspace(sessionId, header.cwd, scope);
     active.throwIfAborted(); this.checkCurrent(view, sessionId);
     if (!workspace) throw new HostError('not_found');
     this.checkLifecycle(sessionId, revision);
@@ -790,7 +820,7 @@ export class DshAdapter implements HostAdapter {
         session = { id: sessionId, title: '', workspaceId: '', running: status.running, updatedAt: Math.max(header.createdAt as number, status.updatedAt) };
       }
       const scope = await this.workspaceMap(); view = scope.view;
-      const workspace = await this.workspace(header.cwd, scope.workspaces);
+      const workspace = await this.workspace(sessionId, header.cwd, scope);
       this.checkCurrent(view, sessionId);
       if (!workspace || (session.workspaceId && workspace.id !== session.workspaceId)) { this.evictHistory(sessionId); throw new HostError('not_found'); }
       const counts = this.options.runningSubagentCounts?.();
@@ -891,7 +921,10 @@ export class DshAdapter implements HostAdapter {
       active.throwIfAborted();
       const beforeSeq = wireEvent(object(records[0])?.event).seq;
       if (beforeSeq === 0) throw new HostError('unavailable');
-      const page = object(await this.options.sessionController.page({ address: { kind: 'session', sessionId }, throughSeq: transcript.cursor, beforeSeq, maxMessages: MAX_MESSAGES }, active));
+      const c = this.options.sessionController;
+      const request = { address: { kind: 'session' as const, sessionId }, throughSeq: transcript.cursor, beforeSeq, maxMessages: MAX_MESSAGES };
+      if (!c.events && !c.page) throw new HostError('unavailable');
+      const page = object(await (c.events ? c.events(request, active) : c.page!(request, active)));
       active.throwIfAborted();
       this.checkCurrent(view, sessionId);
       if (!page || !Array.isArray(page.records) || page.records.length === 0) throw new HostError('unavailable');
@@ -996,11 +1029,15 @@ export class DshAdapter implements HostAdapter {
     } catch (error) { if (!active.aborted) throw error; }
     finally { unsubscribe?.(); wake = () => {}; queue = []; }
   }
-  async createSession(input: { workspaceId: string; presetId?: string; requestId: string }, signal: AbortSignal, expectedWorkspaceId: string): Promise<{ sessionId: string }> {
+  async createSession(input: { workspaceId: string; presetId?: string; requestId: string; model?: ModelSelection }, signal: AbortSignal, expectedWorkspaceId: string): Promise<{ sessionId: string }> {
     const active = this.signal(signal); active.throwIfAborted();
     if (!isUuid(input.requestId)) throw new HostError('invalid_request');
     if (!expectedWorkspaceId || input.workspaceId !== expectedWorkspaceId) throw new HostError('not_found');
     if (input.presetId !== undefined && !(await this.listPresets(active)).some((item) => item.id === input.presetId)) throw new HostError('invalid_request');
+    if (input.model) {
+      if (!this.options.sessionController.selectModel) throw new HostError('invalid_request');
+      await this.validateModelSelection(input.model, active);
+    }
     // Resolve the owner source AFTER asynchronous preset preparation, at admission.
     const view = await this.source.list();
     const workspace = view.find((item) => item.id === expectedWorkspaceId);
@@ -1014,7 +1051,21 @@ export class DshAdapter implements HostAdapter {
     // rc.2 attaches a new session to the sidebar ONLY on its workspaceId lane.
     // Explicit mobile IDs are not DSH IDs and must retain the legacy cwd lane.
     const target = this.source.kind === 'dsh-registry' ? { workspaceId: workspace.id } : { cwd: workspace.path };
-    return this.options.sessionController.create({ ...target, sessionId: `session-${input.requestId.toLowerCase()}`, ...(input.presetId !== undefined ? { agentPreset: input.presetId } : {}) });
+    const created = await this.options.sessionController.create({ ...target, sessionId: `session-${input.requestId.toLowerCase()}`, ...(input.presetId !== undefined ? { agentPreset: input.presetId } : {}) });
+    if (input.model) {
+      // Create and selectModel are separate DSH calls. Both are complete before the composite
+      // receipt is accepted; a failure here leaves a possibly-created blank session, so mark
+      // it indeterminate (503 -> uncertain) rather than claiming a clean rejection.
+      active.throwIfAborted();
+      try {
+        await this.options.sessionController.selectModel!({ sessionId: created.sessionId, ...input.model });
+        active.throwIfAborted();
+      } catch (error) {
+        if (active.aborted) throw error;
+        throw new HostError('unavailable');
+      }
+    }
+    return created;
   }
   private phoneSnapshot(transcript: Transcript): HostSnapshot {
     const snapshot = transcript.phoneSnapshot();
@@ -1044,22 +1095,42 @@ export class DshAdapter implements HostAdapter {
     snapshot.session.waitingForAnswer = (snapshot.pendingQuestions?.length ?? 0) > 0;
     return snapshot;
   }
+  private modelCatalogReader(): (() => Promise<DshModelCatalog>) | undefined {
+    const c = this.options.sessionController, service = this.options.modelController?.();
+    return typeof service?.catalog === 'function' ? () => service.catalog() : c.modelCatalog ? () => c.modelCatalog!() : undefined;
+  }
+  private async readModelCatalog(active: AbortSignal): Promise<DshModelCatalog> {
+    const read = this.modelCatalogReader();
+    if (!read) throw new HostError('unavailable');
+    const catalog = await read();
+    active.throwIfAborted();
+    return catalog;
+  }
+  private async validateModelSelection(selection: ModelSelection, active: AbortSignal): Promise<void> {
+    const catalog = await this.readModelCatalog(active);
+    const model = catalog.groups.find(group => group.id === selection.provider)?.models.find(item => item.id === selection.model);
+    if (!model) throw new HostError('invalid_request');
+    if (selection.reasoningEffort !== undefined && !model.reasoning?.efforts.some(effort => effort.id === selection.reasoningEffort)) throw new HostError('invalid_request');
+  }
   phoneCapabilities() {
     const c = this.options.sessionController;
-    return { steer: true, queue: !!c.updateQueue, rename: !!c.rename, models: !!c.modelCatalog && !!c.selectModel, questions: !!this.options.questionBridge && !!this.options.answerContinued, questionSkip: !!this.options.questionBridge && !!this.options.answerContinued, fileDownload: !!this.options.attachments?.readFileStream, attachments: !!this.options.fileUploads && !!this.options.attachments && !!c.attachment };
+    const canChooseModel = !!this.modelCatalogReader() && !!c.selectModel;
+    return { steer: true, queue: !!c.updateQueue, rename: !!c.rename, models: canChooseModel, createModelSelection: canChooseModel, statistics: true, questions: !!this.options.questionBridge && !!this.options.answerContinued, questionSkip: !!this.options.questionBridge && !!this.options.answerContinued, fileDownload: !!this.options.attachments?.readFileStream, attachments: !!this.options.fileUploads && !!this.options.attachments && !!c.attachment };
   }
   async models(signal: AbortSignal): Promise<ModelCatalog> {
-    const active = this.signal(signal), c = this.options.sessionController;
-    if (!c.modelCatalog) throw new HostError('unavailable');
-    const catalog = await c.modelCatalog(); active.throwIfAborted();
+    const active = this.signal(signal);
+    const catalog = await this.readModelCatalog(active);
     const items: ModelCatalog['items'] = [];
     for (const group of catalog.groups) for (const model of group.models) {
       if (items.length >= 1000) throw new HostError('payload_too_large');
       let supportsImages: boolean | null = null;
       if (this.options.modelInfo) { try { const info = await this.options.modelInfo(group.id, model.id, active); supportsImages = info.inputModalities ? info.inputModalities.includes('image') : null; } catch { active.throwIfAborted(); } }
-      items.push({ provider: group.id, id: model.id, name: model.name, supportsImages, ...(model.reasoning ? { reasoningEfforts: model.reasoning.efforts.map(e => ({ id: e.id, name: e.name })) } : {}) });
+      items.push({ provider: group.id, id: model.id, name: model.name, supportsImages,
+        ...(model.reasoning ? { reasoningEfforts: model.reasoning.efforts.map(e => ({ id: e.id, name: e.name })), ...(model.reasoning.efforts.some(e => e.id === model.reasoning!.defaultEffort) ? { defaultEffort: model.reasoning.defaultEffort! } : {}) } : {}) });
     }
-    return { items, default: catalog.default };
+    // Wire contract only: a future DSH default may carry more than the three fields a phone may see.
+    const fallback = catalog.default;
+    return { items, ...(fallback !== undefined ? { default: { provider: fallback.provider, model: fallback.model, ...(fallback.reasoningEffort !== undefined ? { reasoningEffort: fallback.reasoningEffort } : {}) } } : {}) };
   }
   async mutateSession(sessionId: string, mutation: SessionMutation, signal: AbortSignal, expectedWorkspaceId: string): Promise<void> {
     const active = this.signal(signal), c = this.options.sessionController;

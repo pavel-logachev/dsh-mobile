@@ -31,11 +31,13 @@ export function directHosts(hosts: readonly string[]): string[] {
   }
   return [...new Set(hosts)];
 }
+/** Majors whose generated identity passes the setup tests. Git for Windows moved from 3.x to 4.x. */
+export function supportedOpenSsl(version: string): boolean { return /^OpenSSL [34]\.\d/.test(version); }
 function opensslExecutable(explicit?: string): string {
-  const candidates = explicit ? [explicit] : ['openssl', ...(process.platform === 'win32' && process.env.ProgramFiles ? [join(process.env.ProgramFiles, 'Git', 'mingw64', 'bin', 'openssl.exe'), join(process.env.ProgramFiles, 'OpenSSL-Win64', 'bin', 'openssl.exe')] : [])];
+  const candidates = explicit ? [explicit] : ['openssl', ...(process.platform === 'win32' && process.env.ProgramFiles ? [...['ucrt64', 'mingw64', 'usr'].map(folder => join(process.env.ProgramFiles!, 'Git', folder, 'bin', 'openssl.exe')), join(process.env.ProgramFiles, 'OpenSSL-Win64', 'bin', 'openssl.exe')] : [])];
   for (const executable of candidates) {
     const result = spawnSync(executable, ['version'], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
-    if (result.status === 0 && /^OpenSSL 3\./.test(result.stdout)) return executable;
+    if (result.status === 0 && supportedOpenSsl(result.stdout)) return executable;
   }
   throw new HostError('openssl_required');
 }

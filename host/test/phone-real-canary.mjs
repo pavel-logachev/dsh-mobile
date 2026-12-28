@@ -15,7 +15,7 @@ import { FileStaging } from '../src/file-staging.ts';
 import { createQuestionBridge } from '../src/question-bridge.ts';
 
 const installation = await realpath(path.join(os.homedir(), 'Documents', 'DeepSeekHarness'));
-const runtimeRoot = path.join(installation, 'runtime');
+const runtimeRoot = await realpath(process.env.DSH_MOBILE_CANARY_RUNTIME ?? path.join(installation, 'runtime'));
 const cache = path.join(installation, 'cache', 'dsh-mobile', 'canary'); await mkdir(cache, { recursive: true });
 const runRoot = await mkdtemp(path.join(cache, 'phone-'));
 const directories = Object.fromEntries(['home', 'workspace', 'temp'].map(name => [name, path.join(runRoot, name)]));
@@ -45,7 +45,7 @@ try {
     bridge = createQuestionBridge(listener => ctx.on('user-questions/request', listener, { global: true, prepend: true }));
     const resolveModel = deterministic.resolveModel.bind(deterministic);
     deterministic.resolveModel = async (...args) => ({ ...await resolveModel(...args), inputModalities: ['text', 'image'] });
-    adapter = await createDshAdapter({ dshVersion: runtime.version, sessionController: ctx.sessionController, workspaces: [{ id: 'w', name: 'Synthetic canary', path: directories.workspace }], fileUploads: ctx.fileUploads, attachments: ctx.attachments, modelInfo: (p, m, signal) => ctx.llm.resolveModelInfo(p, m, signal), questionBridge: bridge, answerContinued: async (id, callId, answer) => { const result = await ctx.sessionController.resolveAgent(id); if ('error' in result) throw result.error; return ctx.userQuestions.answer(result.agent, callId, answer); } });
+    adapter = await createDshAdapter({ dshVersion: runtime.version, sessionController: ctx.sessionController, workspaces: [{ id: 'w', name: 'Synthetic canary', path: directories.workspace }], fileUploads: ctx.fileUploads, attachments: ctx.attachments, modelInfo: (p, m, signal) => ctx.llm.resolveModelInfo(p, m, signal), modelController: () => ctx.get('modelController'), questionBridge: bridge, answerContinued: async (id, callId, answer) => { const result = await ctx.sessionController.resolveAgent(id); if ('error' in result) throw result.error; return ctx.userQuestions.answer(result.agent, callId, answer); } });
     const signal = AbortSignal.timeout(20000);
     const { sessionId } = await adapter.createSession({ workspaceId: 'w', requestId: randomUUID() }, signal, 'w');
     await adapter.mutateSession(sessionId, { kind: 'rename', title: 'Synthetic phone canary' }, signal, 'w');
@@ -86,7 +86,7 @@ try {
     receipt.checks.push('real attachment validation + image prompt admission + journal reference + authorized binary image read-back');
     const hiddenPng = await sharpRequire('sharp')({ create: { width: 1, height: 1, channels: 3, background: { r: 255, g: 0, b: 0 } } }).png().toBuffer();
     const [hiddenRef] = await ctx.attachments.saveImages([{ data: hiddenPng, mediaType: 'image/png', name: 'synthetic-hidden.png' }]);
-    agent.session.append('tool/result', { turn: 1, step: 1, message: { id: 'hidden-image-tool', role: 'tool', toolCallId: 'synthetic-hidden', content: [{ type: 'image', attachment: hiddenRef }] } }, { surfaceOp: 'append' });
+    agent.session.append('tool/result', { turn: 1, step: 1, message: { id: 'hidden-image-tool', role: 'tool', source: { kind: 'tool', callId: 'synthetic-hidden' }, toolCallId: 'synthetic-hidden', content: [{ type: 'image', attachment: hiddenRef }] } }, { surfaceOp: 'append' });
     await assert.rejects(adapter.image(sessionId, hiddenRef.attachmentId, signal, 'w'), { code: 'not_found' });
     const queuePng = await sharpRequire('sharp')({ create: { width: 1, height: 1, channels: 3, background: { r: 0, g: 255, b: 0 } } }).png().toBuffer();
     const [queueRef] = await ctx.attachments.saveImages([{ data: queuePng, mediaType: 'image/png', name: 'synthetic-queue.png' }]);
@@ -112,11 +112,10 @@ try {
     receipt.checks.push('real streamed file store read-back, synthetic journal reference, queue-only/unreferenced denial');
     for (const item of (await adapter.snapshot(sessionId, signal)).pendingQueue) await adapter.mutateSession(sessionId, { kind: 'queue', itemId: item.id, action: 'remove' }, signal, 'w');
     const continuedCall = 'synthetic-continued-call';
-    const inspection = await ctx.sessionController.inspect(sessionId, signal);
-    const previousHeader = inspection.events.findLast(e => e.type === 'request/header').data;
+    const previousHeader = agent.session.snapshotEvents().findLast(e => e.type === 'request/header').data;
     agent.session.append('request/header', { ...previousHeader, header: { ...previousHeader.header, tools: [{ name: 'ask_user_question', description: 'Synthetic only', parameters: { type: 'object', properties: { timeout: { type: 'number' } } } }] } });
     agent.session.append('tool/call', { turn: 2, step: 1, callId: continuedCall, name: 'ask_user_question', arguments: JSON.stringify({ questions: [{ id: 'q', question: 'Synthetic continued?', options: [{ label: 'Yes' }] }] }) });
-    agent.session.append('tool/result', { turn: 2, step: 1, message: { id: 'synthetic-result', role: 'tool', toolCallId: continuedCall, content: [{ type: 'text', text: JSON.stringify({ pending: true, callId: continuedCall }) }] } }, { surfaceOp: 'append' });
+    agent.session.append('tool/result', { turn: 2, step: 1, message: { id: 'synthetic-result', role: 'tool', source: { kind: 'tool', callId: continuedCall }, toolCallId: continuedCall, content: [{ type: 'text', text: JSON.stringify({ pending: true, callId: continuedCall }) }] } }, { surfaceOp: 'append' });
     assert.ok((await adapter.snapshot(sessionId, signal)).pendingQuestions.some(q => q.callId === continuedCall && q.state === 'continued'));
     await adapter.mutateSession(sessionId, { kind: 'answer', callId: continuedCall, answer }, signal, 'w');
     assert.ok(agent.inbox.nextStep.some(m => m.source.kind === 'user-question-reply'));
@@ -156,7 +155,7 @@ try {
     receipt.checks.push('real cross-session retired receipts reclaimed before new-session quota reservation; unbound receipts stay capped');
     receipt.success = true;
   })(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Bounded phone canary timeout')), 30000); })]);
-} catch (error) { receipt.error = { message: error.message, stack: error.stack }; process.exitCode = 1; }
+} catch (error) { receipt.error = { message: error.message, stack: error.stack, ...(error.actual?.cause ? { cause: String(error.actual.cause) } : {}) }; process.exitCode = 1; }
 finally {
   clearTimeout(timer); await staging.close(); bridge?.close(); adapter?.dispose(); await runtime?.dispose();
   assert.equal(isolation.networkAttempts, 0); assert.equal(isolation.subprocessAttempts, 0); assert.equal(isolation.outsideWrites, 0);

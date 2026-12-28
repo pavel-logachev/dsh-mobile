@@ -19,6 +19,7 @@ const options = {
   paths: {
     '@deepseek-ai/cordis': [path.join(runtime, 'node_modules', '@deepseek-ai', 'cordis', 'lib', 'types', 'index.d.ts')],
     '@deepseek-ai/dsh-llm': [path.join(runtime, 'node_modules', '@deepseek-ai', 'dsh-llm', 'lib', 'types', 'index.d.ts')],
+    '@deepseek-ai/dsh-subagent': [path.join(runtime, 'node_modules', '@deepseek-ai', 'dsh-subagent', 'lib', 'types', 'index.d.ts')],
     '@deepseek-ai/dsh-credentials': [path.join(runtime, 'node_modules', '@deepseek-ai', 'dsh-credentials', 'lib', 'types', 'index.d.ts')],
   },
 };

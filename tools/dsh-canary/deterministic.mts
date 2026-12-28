@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { LlmAdapter, GenerateOptions, StreamChunk, LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm';
+// Declares the 'agent-message' source kind this adapter admits; type-only, erased at runtime.
+import type {} from '@deepseek-ai/dsh-subagent';
 import type { CredentialProvider, CredentialKey, CredentialRecord } from '@deepseek-ai/dsh-credentials';
 
 export const PROVIDER = 'dsh-mobile-canary';

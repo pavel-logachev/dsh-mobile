@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory)][string]$RouteCredentialsPath,
     [Parameter(Mandatory)][string]$RelayUrl,
     [string]$WorkspacesPath,
-    [ValidateSet('0.2.0-rc.2','0.2.1-alpha.1','0.2.1-rc.5','0.2.2-rc.5','0.2.3-alpha.4','0.3.0-rc.1')][string]$DshVersion = '0.3.0-rc.1',
+    [ValidateSet('0.2.0-rc.2','0.2.1-alpha.1','0.2.1-rc.5','0.2.2-rc.5','0.2.3-alpha.4','0.3.0-rc.1','0.3.0-rc.5','0.4.0-rc.1')][string]$DshVersion = '0.4.0-rc.1',
     [string]$HostName = 'DSH Mobile private host',
     [string]$OpenSslPath,
     [switch]$Initialize,
@@ -226,16 +226,17 @@ if (-not $exists) {
         $found = Get-Command openssl.exe -ErrorAction SilentlyContinue
         if ($found) { $sslCandidates += $found.Source }
         if ($env:ProgramFiles) {
+            $sslCandidates += Join-Path $env:ProgramFiles 'Git/ucrt64/bin/openssl.exe'
             $sslCandidates += Join-Path $env:ProgramFiles 'Git/mingw64/bin/openssl.exe'
             $sslCandidates += Join-Path $env:ProgramFiles 'Git/usr/bin/openssl.exe'
             $sslCandidates += Join-Path $env:ProgramFiles 'OpenSSL-Win64/bin/openssl.exe'
         }
     }
     $ssl = $sslCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
-    if (-not $ssl) { throw 'Installed vetted OpenSSL 3 required; no tool installation is performed.' }
+    if (-not $ssl) { throw 'Installed vetted OpenSSL 3 or 4 required; no tool installation is performed.' }
     $ssl = Assert-LocalPath $ssl
     $version = Invoke-PrivateTool $ssl @('version') 'OpenSSL version check'
-    if ($version -notmatch '^OpenSSL 3\.') { throw 'Use an installed vetted OpenSSL 3 binary.' }
+    if ($version -notmatch '^OpenSSL [34]\.\d') { throw 'Use an installed vetted OpenSSL 3 or 4 binary.' }
     $null = New-Item -ItemType Directory -Path $private
     Set-PrivateAcl $private $true
     foreach ($directory in $directories) {

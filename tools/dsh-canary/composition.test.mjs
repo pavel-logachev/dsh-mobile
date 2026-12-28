@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 // A separate node --test process owns this graph; never attach to the live host.
 test('official composition activates controller, remote access and isolated working directory without live services', async () => {
   const installation = path.join(os.homedir(), 'Documents', 'DeepSeekHarness');
-  const runtimeRoot = path.join(installation, 'runtime');
+  const runtimeRoot = process.env.DSH_MOBILE_CANARY_RUNTIME ?? path.join(installation, 'runtime');
   const cache = path.join(installation, 'cache', 'dsh-mobile', 'canary');
   await mkdir(cache, { recursive: true });
   const root = await mkdtemp(path.join(cache, 'composition-test-'));

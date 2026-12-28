@@ -833,10 +833,10 @@ test('request-local cwd dedup is bounded and retries missing paths on the next l
 test('operator-declared unsupported versions are rejected and no preset registry means host default only', async (t) => {
   const h = await harness(t);
   const options = { sessionController: h.controller, workspaces: [{ id: 'alpha', name: 'Alpha', path: h.alpha }] };
-  for (const dshVersion of ['', '0.2.0-rc.3', '0.2.1-rc.4', '0.2.1-rc.6', '^0.2.1-rc.5', '0.2.1-rc.5\n', '\uFEFF0.2.1-rc.5', '0.2.1-rc.5\uFEFF', '０.２.１-rc.５']) {
-    await assert.rejects(createDshAdapter({ ...options, dshVersion }), { code: 'unsupported_dsh_version', message: 'Supported DSH versions: 0.2.0-rc.2, 0.2.1-alpha.1, 0.2.1-rc.5, 0.2.2-rc.5, 0.2.3-alpha.4, 0.3.0-rc.1. Check dsh --version before declaring dshVersion.' });
+  for (const dshVersion of ['', '0.2.0-rc.3', '0.2.1-rc.4', '0.2.1-rc.6', '^0.2.1-rc.5', '0.3.0-rc.2', '0.3.0', '0.4.0-rc.2', '0.4.0', '0.2.1-rc.5\n', '\uFEFF0.2.1-rc.5', '0.2.1-rc.5\uFEFF', '０.２.１-rc.５']) {
+    await assert.rejects(createDshAdapter({ ...options, dshVersion }), { code: 'unsupported_dsh_version', message: 'Supported DSH versions: 0.2.0-rc.2, 0.2.1-alpha.1, 0.2.1-rc.5, 0.2.2-rc.5, 0.2.3-alpha.4, 0.3.0-rc.1, 0.3.0-rc.5, 0.4.0-rc.1. Check dsh --version before declaring dshVersion.' });
   }
-  for (const supported of ['0.2.1-alpha.1', '0.2.1-rc.5', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.1']) {
+  for (const supported of ['0.2.1-alpha.1', '0.2.1-rc.5', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.1', '0.3.0-rc.5', '0.4.0-rc.1']) {
     const adapter = await createDshAdapter({ ...options, dshVersion: supported });
     t.after(async () => { adapter.dispose(); });
     assert.equal(adapter.upstreamVersion, supported);

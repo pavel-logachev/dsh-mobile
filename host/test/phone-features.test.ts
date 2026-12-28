@@ -30,6 +30,47 @@ async function setup(t: any, scopeGate?: () => Promise<void>, dispatchTimeoutMs?
   return { host, pair, request, calls, snapshot, adapter, baseUrl, root };
 }
 
+test('new chat carries an optional initial model selection, replays once and requires the capability flag', async t => {
+  const { adapter, pair, request } = await setup(t);
+  const seen: any[] = [];
+  adapter.createSession = async (input: any) => { seen.push(input); return { sessionId: 'chat' }; };
+  adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, createModelSelection: true, questions: false, attachments: false });
+  const token = pair().deviceToken;
+  const selection = { provider: 'fixture', model: 'model', reasoningEffort: 'high' };
+  const requestId = randomUUID(), body = { requestId, workspaceId: 'w', model: selection };
+  const ok = await request('/sessions', token, body);
+  assert.equal(ok.status, 201);
+  const receipt = await ok.json(); assert.equal(receipt.status, 'accepted'); assert.equal(receipt.result.sessionId, 'chat');
+  assert.deepEqual(seen[0].model, selection);
+  assert.equal((await request('/sessions', token, body)).status, 201); assert.equal(seen.length, 1, 'exact replay never repeats create/select');
+  assert.equal((await request('/sessions', token, { ...body, model: { ...selection, reasoningEffort: 'low' } })).status, 409, 'a changed model is a different canonical payload');
+  const invalid = await request('/sessions', token, { requestId: randomUUID(), workspaceId: 'w', model: { provider: 'fixture', model: 'model', extra: 1 } });
+  assert.equal(invalid.status, 400); assert.equal(seen.length, 1);
+  adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, questions: false, attachments: false });
+  const unsupported = await request('/sessions', token, { requestId: randomUUID(), workspaceId: 'w', model: selection });
+  assert.equal(unsupported.status, 400); assert.equal((await unsupported.json()).error.code, 'invalid_request'); assert.equal(seen.length, 1);
+});
+
+test('statistics projections are surfaced as bounded numeric groups and reject arbitrary fields', async t => {
+  const { snapshot, pair, request } = await setup(t);
+  snapshot.statistics = {
+    sessionStats: { turns: 3, steps: 301, llmMs: 1433000, toolMs: 3259000, ttftMs: 1800, ttftSteps: 1, decodeMs: 100000, decodeTokens: 29800, secret: 'hidden' },
+    tokenUsage: { uncachedInputTokens: 1330764, cacheReadTokens: 160899840, cacheWriteTokens: 0, outputTokens: 269587 },
+    contextPressure: { pressureTokens: 95000, projectedTokens: 115000, contextWindow: 166000 },
+    sessionCost: { usd: 0.844, peakUsd: 0, offPeakUsd: 0.844, unpricedTokens: 0, uncachedInputUsd: 0.2, cacheReadUsd: 0.483, cacheWriteUsd: 0, outputUsd: 0.162, model: 'deepseek-flash',
+      rates: { cacheHit: { peak: 0.006, offPeak: 0.003 }, cacheMiss: { peak: 0.3, offPeak: 0.15 }, output: { peak: 1.2, offPeak: 0.6 } } },
+    secret: { value: 'hidden' },
+  } as any;
+  const response = await request('/sessions/chat', pair(false).deviceToken); assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.statistics.sessionStats.steps, 301);
+  assert.equal(result.statistics.tokenUsage.outputTokens, 269587);
+  assert.equal(result.statistics.contextPressure.contextWindow, 166000);
+  assert.equal(result.statistics.sessionCost.rates.output.offPeak, 0.6);
+  assert.equal(JSON.stringify(result.statistics).includes('hidden'), false);
+  assert.equal('secret' in result.statistics, false);
+});
+
 test('question commands authorize, validate against pending schema, replay and expire', async t => {
   const { adapter, snapshot, pair, request, calls } = await setup(t);
   adapter.phoneCapabilities = () => ({ steer: true, queue: true, rename: true, models: true, questions: true, attachments: false });

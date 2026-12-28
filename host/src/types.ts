@@ -1,4 +1,4 @@
-import type { SessionModel, ResolvedQuestion, AttachmentRef, PendingQuestion, QueueItem, PhoneCapabilities, ModelCatalog, SessionMutation, PromptOptions, UploadedAttachment } from './phone.ts';
+import type { SessionModel, ResolvedQuestion, AttachmentRef, PendingQuestion, QueueItem, PhoneCapabilities, ModelCatalog, ModelSelection, SessionMutation, PromptOptions, UploadedAttachment, SessionStatistics } from './phone.ts';
 export interface WorkspaceConfig { id: string; name: string; path: string }
 export interface Preset { id: string; name: string }
 export interface HostSession {
@@ -23,6 +23,8 @@ export interface HostSnapshot {
   failure?: { code?: string; message: string };
   runningSubagents?: number;
   activityDetail?: { turnStartedAt: number; tool?: string };
+  /** Bounded numeric DSH projections; absent when the composition serves none. */
+  statistics?: SessionStatistics;
 }
 export interface FileUploadReservation { release(): void }
 export interface HostAdapter {
@@ -37,7 +39,7 @@ export interface HostAdapter {
   snapshot(sessionId: string, signal: AbortSignal): Promise<HostSnapshot>;
   watch(sessionId: string, signal: AbortSignal): AsyncIterable<HostSnapshot>;
   /** Server-authorized identity is checked again inside the adapter before upstream admission. */
-  createSession(input: { workspaceId: string; presetId?: string; requestId: string }, signal: AbortSignal, expectedWorkspaceId: string): Promise<{ sessionId: string }>;
+  createSession(input: { workspaceId: string; presetId?: string; requestId: string; model?: ModelSelection }, signal: AbortSignal, expectedWorkspaceId: string): Promise<{ sessionId: string }>;
   phoneCapabilities?(): PhoneCapabilities;
   models?(signal: AbortSignal): Promise<ModelCatalog>;
   mutateSession?(sessionId: string, mutation: SessionMutation, signal: AbortSignal, expectedWorkspaceId: string): Promise<void>;

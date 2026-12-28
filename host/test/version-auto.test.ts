@@ -4,7 +4,12 @@ import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { declaredDshVersion } from '../src/setup-direct.ts';
+import { declaredDshVersion, supportedOpenSsl } from '../src/setup-direct.ts';
+
+test('identity setup accepts the verified OpenSSL majors only', () => {
+  for (const version of ['OpenSSL 3.0.15 3 Sep 2024', 'OpenSSL 3.5.9 1 Dec 2026 (Library: OpenSSL 3.5.9)', 'OpenSSL 4.1.0 1 Dec 2026']) assert.equal(supportedOpenSsl(version), true, version);
+  for (const version of ['OpenSSL 1.1.1w  11 Sep 2023', 'OpenSSL 5.0.0', 'OpenSSL 30.1.0', 'LibreSSL 3.9.2', 'openssl 3.5.9', '', ' OpenSSL 4.1.0']) assert.equal(supportedOpenSsl(version), false, version);
+});
 
 test('setup auto executes the actual PATH dsh launcher and rejects suffixes, ranges and failure', { skip: process.platform !== 'win32' }, async t => {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), 'dsh-mobile-version-')));

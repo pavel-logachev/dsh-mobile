@@ -31,7 +31,7 @@ export async function subagentChecks(runtime, loader, projectRoot, cwd, observe 
   // notification is injected into it. The official manager still owns children.
   async function start(provider, parentAgent, kind, signal) {
     const label = `Synthetic canary ${provider}/${kind}`;
-    const flatSpec = runtime.version.startsWith('0.2.2-') || runtime.version.startsWith('0.2.3-') || runtime.version.startsWith('0.3.');
+    const flatSpec = runtime.version.startsWith('0.2.2-') || runtime.version.startsWith('0.2.3-') || runtime.version.startsWith('0.3.') || runtime.version.startsWith('0.4.');
     const run = await ctx.subagents.startActivation(flatSpec
       ? { provider, label, signal, delivery: 'caller', parent: parentAgent, prompt: [{ type: 'text', text: PROMPTS[kind] }], maxDepth: 4 }
       : { provider, label, signal, delivery: 'caller', request: { parent: parentAgent, prompt: [{ type: 'text', text: PROMPTS[kind] }], maxDepth: 4 } });
@@ -42,7 +42,9 @@ export async function subagentChecks(runtime, loader, projectRoot, cwd, observe 
     assert.ok(run.messageId, 'Local activation accepts an initial message');
     assert.equal(agent.session.header.origin, 'subagent');
     assert.equal(agent.session.header.parentSession, parentAgent.id);
-    const descriptor = foldSubagentDescriptor(agent.session.snapshotEvents());
+    // A fork carries its parent's events. Since 0.4.0 that prefix can hold the parent's own
+    // descriptor, so read only the child's events, as the installed manager does on resume.
+    const descriptor = foldSubagentDescriptor(agent.session.snapshotEvents().slice(agent.session.inheritedEventCount ?? 0));
     assert.equal(descriptor?.mode, 'continuable');
     assert.equal(descriptor?.provider, provider);
     assert.equal(descriptor?.label, label);

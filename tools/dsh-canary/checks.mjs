@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { PROMPTS, ANSWERS } from './deterministic.mts';
+import { PROMPTS, ANSWERS, PROVIDER, MODEL } from './deterministic.mts';
 
 const signal = () => new AbortController().signal;
 function text(record) {
@@ -119,7 +119,9 @@ export async function coldChecks(runtime, sessionId) {
   assert.ok(row);
   assert.equal(row.agentAvailable, false);
   const snapshot = await opening(ctx.sessionController, sessionId);
-  const page = await ctx.sessionController.page({ address: { kind: 'session', sessionId }, throughSeq: snapshot.cursor, maxMessages: 100 }, signal());
+  // 0.4.0 removed the page alias; events is the same read since 0.2.2.
+  const readPage = ctx.sessionController.events ?? ctx.sessionController.page;
+  const page = await Reflect.apply(readPage, ctx.sessionController, [{ address: { kind: 'session', sessionId }, throughSeq: snapshot.cursor, maxMessages: 100 }, signal()]);
   assert.ok(page.records.length > 0);
   assert.ok(await ctx.sessionController.projections({ sessionId }, signal()));
   if (typeof ctx.sessionController.inspect === 'function') assert.ok(await ctx.sessionController.inspect(sessionId, signal()));
@@ -131,9 +133,40 @@ export async function coldChecks(runtime, sessionId) {
   return { checks: ['cold-list', 'opening-follow-return-before-promotion', 'cold-page/projections/inspect', 'zero-activation-zero-llm'], result: normalized(snapshot) };
 }
 
+/** Real catalog owner, real selectModel and real statistics projections; no model call. */
+async function modelAndStatisticsChecks(runtime, adapter, workspace, used) {
+  const { ctx, deterministic } = runtime, checks = [];
+  const calls = deterministic.calls;
+  // 0.2.0/0.2.1 graphs mount neither the catalog owner nor the read models.
+  if (runtime.mounted.includes('dsh-session-stats')) {
+    assert.equal(used.statistics?.sessionStats?.turns, 2, 'Real sessionStats counts the completed and the cancelled turn');
+    assert.equal(used.statistics?.tokenUsage?.outputTokens, 1, 'Real tokenUsage carries the synthetic usage chunk');
+    assert.equal(used.statistics.sessionCost, undefined, 'No official package publishes a session cost');
+    checks.push('mobile-statistics-real-projections');
+  }
+  const capabilities = adapter.phoneCapabilities();
+  assert.equal(capabilities.models, true, 'The model catalog is reachable on every verified version');
+  assert.equal(capabilities.createModelSelection, true);
+  const catalog = await adapter.models(signal());
+  assert.deepEqual(catalog.items.map(item => [item.provider, item.id]), [[PROVIDER, MODEL]]);
+  assert.deepEqual(catalog.default, { provider: PROVIDER, model: MODEL });
+  const requestId = randomUUID(), model = { provider: PROVIDER, model: MODEL };
+  const created = await adapter.createSession({ workspaceId: workspace.id, requestId, model }, signal(), workspace.id);
+  const selected = await adapter.snapshot(created.sessionId, signal());
+  assert.deepEqual(selected.session.model, { provider: PROVIDER, id: MODEL });
+  assert.ok(ctx.sessions.get(created.sessionId).snapshotEvents().some(event => event.type === 'model/selection'), 'The selection is durable in the real session log');
+  const before = ctx.sessions.list().length;
+  await assert.rejects(adapter.createSession({ workspaceId: workspace.id, requestId: randomUUID(), model: { provider: PROVIDER, model: 'missing' } }, signal(), workspace.id), { code: 'invalid_request' });
+  assert.equal(ctx.sessions.list().length, before, 'An unknown model never creates a session');
+  assert.equal(deterministic.calls, calls, 'Catalog and selection never call a model');
+  checks.push('mobile-model-catalog-real-owner', 'mobile-create-with-model-real-selectModel');
+  return checks;
+}
+
 export async function adapterChecks(runtime, module, workspace, coldSessionId) {
   const { ctx, deterministic } = runtime;
   const adapter = await module.createDshAdapter({ dshVersion: runtime.version, sessionController: ctx.sessionController, agentPresets: ctx.get('agentPresets'), workspaces: [workspace], pollIntervalMs: 100, throttleMs: 10,
+    modelController: () => ctx.get('modelController'),
     sessionHeader: async (id, signal) => (await ctx.sessionPersistence.stat(id, { signal }))?.header,
     promptJournal: { open: (id, signal) => ctx.sessionPersistence.open(id, 'read', { signal }) },
     sessionStatus: id => ({ running: ctx.agents.get(id)?.status === 'running', updatedAt: ctx.sessions.get(id)?.header.createdAt ?? 0 }) });
@@ -204,7 +237,8 @@ export async function adapterChecks(runtime, module, workspace, coldSessionId) {
       const cancelled = await adapter.snapshot(created.sessionId, signal());
       assert.equal(cancelled.session.running, false);
       await ctx.sessionPersistence.flush();
-      return { checks: ['mobile-absent-presets/list-sessions', 'mobile-cold-safe', 'mobile-create/adopt', 'mobile-prompt/requestId', 'mobile-provisional-snapshot', 'mobile-disconnect/reconnect', 'mobile-cursor-guarded-cancel', 'mobile-prompt-outcomes-real-durable-journal-running-completed-replay'], result: cancelled };
+      const extra = await modelAndStatisticsChecks(runtime, adapter, workspace, cancelled);
+      return { checks: ['mobile-absent-presets/list-sessions', 'mobile-cold-safe', 'mobile-create/adopt', 'mobile-prompt/requestId', 'mobile-provisional-snapshot', 'mobile-disconnect/reconnect', 'mobile-cursor-guarded-cancel', 'mobile-prompt-outcomes-real-durable-journal-running-completed-replay', ...extra], result: cancelled };
     } finally { watchAbort.abort(); await watcher.return(); }
   } finally { await adapter.dispose(); }
 }
