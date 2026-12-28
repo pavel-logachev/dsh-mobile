@@ -8,7 +8,7 @@
     <string name="mobile_invitation_hint">Содержит одноразовый секрет. Он скрыт и не записывается в журнал.</string>
     <string name="mobile_import">Импортировать приглашение</string>
     <string name="mobile_scan_qr">Сканировать QR-код</string>
-    <string name="mobile_scan_hint">Без сети. Камера нужна только для QR; файл и JSON — без камеры.</string>
+    <string name="mobile_scan_hint">Без сети. Для QR нужна камера, для файла и JSON — нет.</string>
     <string name="mobile_scan_title">Сканировать QR</string>
     <string name="mobile_scan_viewfinder">Изображение с камеры для QR-кода приглашения</string>
     <string name="mobile_scan_instructions">Поместите QR целиком в рамку. Затем проверьте компьютер перед подключением.</string>

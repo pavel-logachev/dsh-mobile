@@ -2,6 +2,9 @@ package dev.dshmobile.app.ui.newchat
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
@@ -56,12 +59,12 @@ class NewChatModelPickerTest {
         compose.onNodeWithTag("model_default_note").assertIsDisplayed()
     }
 
-    private fun newChat(onCreate: (String, String?, ModelSelection?) -> Unit = { _, _, _ -> }) {
-        val state = MobileState(paired = true, connection = ConnectionState.ONLINE, capabilities = capabilities, workspaces = listOf(Workspace("w", "Synthetic", true)))
+    private fun newChat(scoped: Boolean = false, onCreate: (String, String?, ModelSelection?) -> Unit = { _, _, _ -> }) {
+        val state = MobileState(paired = true, connection = ConnectionState.ONLINE, capabilities = capabilities.copy(sessionModelSelection = scoped), workspaces = listOf(Workspace("w", "Synthetic", true)))
         compose.setContent { MaterialTheme { NewChatSheet(state, null, {}, onCreate, task = "Synthetic task", onTask = {}, catalog = catalog) } }
     }
 
-    @Test @Config(qualifiers = "ru-rRU-w360dp-h740dp") fun `Russian picker says before the choice that it changes the DSH default`() {
+    @Test @Config(qualifiers = "ru-rRU-w360dp-h740dp") fun `picker of an older computer says before the choice that it changes the DSH default`() {
         newChat()
         compose.onNodeWithTag("model_default_note").assertDoesNotExist()
         compose.onNodeWithTag("new_chat_model_picker").performScrollTo().performClick()
@@ -86,6 +89,33 @@ class NewChatModelPickerTest {
         compose.onNodeWithTag("model_default_note").assertDoesNotExist()
         compose.onNodeWithTag("create_chat").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(Triple("w", null, null), created) }
+    }
+
+    @Test @Config(qualifiers = "ru-rRU-w360dp-h740dp") fun `a choice stored in the chat never warns about the DSH default`() {
+        var created: Triple<String, String?, ModelSelection?>? = null
+        newChat(scoped = true) { w, p, s -> created = Triple(w, p, s) }
+        compose.onNodeWithTag("new_chat_model_picker").performScrollTo().performClick()
+        compose.onNodeWithTag("model_v4").assertIsDisplayed()
+        compose.onNodeWithTag("model_default_note").assertDoesNotExist()
+        compose.onNodeWithTag("model_v4").performClick()
+        compose.onNodeWithTag("model_effort_picker").assertExists()
+        compose.onNodeWithTag("model_default_note").assertDoesNotExist()
+        compose.onNodeWithTag("effort_high").performClick()
+        compose.onNodeWithTag("model_default_note").assertDoesNotExist()
+        compose.onNodeWithTag("create_chat").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(Triple("w", null, ModelSelection("deepseek", "v4", "high")), created) }
+    }
+
+    @Test fun `refreshing a list that is already shown does not move the sheet`() {
+        var loading by mutableStateOf(true)
+        var shown by mutableStateOf<ModelCatalog?>(null)
+        compose.setContent { MaterialTheme { ModelSheet(shown, null, loading, false, false, false, {}, {}) {} } }
+        compose.onNodeWithTag("models_loading").assertExists()
+        compose.runOnIdle { shown = catalog }
+        compose.onNodeWithTag("models_loading").assertDoesNotExist()
+        val before = compose.onNodeWithTag("model_v4").fetchSemanticsNode().boundsInRoot
+        compose.runOnIdle { loading = false }
+        assertEquals(before, compose.onNodeWithTag("model_v4").fetchSemanticsNode().boundsInRoot)
     }
 
     @Test fun `new chat passes agent mode model and effort to create`() {

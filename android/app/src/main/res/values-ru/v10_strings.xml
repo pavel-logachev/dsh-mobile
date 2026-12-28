@@ -19,7 +19,7 @@
     <string name="mobile_demo_exit">Выйти из демо</string>
     <string name="mobile_demo_exit_hint">Вернуться на экран подключения, чтобы привязать свой DeepSeek Harness.</string>
     <string name="mobile_demo_host_name">Демо-ПК (офлайн)</string>
-    <string name="mobile_demo_reply_done">Готово. Проверил затронутые файлы, прогнал тесты и собрал короткую сводку выше.</string>
+    <string name="mobile_demo_reply_done">Это демо, ответ подготовлен заранее. После подключения компьютера здесь будет настоящий ответ агента.</string>
 
     <string name="mobile_pin_project">Закрепить проект</string>
     <string name="mobile_unpin_project">Открепить проект</string>

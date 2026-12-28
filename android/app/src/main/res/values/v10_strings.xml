@@ -19,7 +19,7 @@
     <string name="mobile_demo_exit">Exit demo</string>
     <string name="mobile_demo_exit_hint">Return to pairing to connect your real DeepSeek Harness host.</string>
     <string name="mobile_demo_host_name">Demo PC (offline preview)</string>
-    <string name="mobile_demo_reply_done">Done. I checked the target files, verified the changes against tests and left a short summary above.</string>
+    <string name="mobile_demo_reply_done">This is the demo, so the reply is prepared in advance. With your computer connected, the agent answers here.</string>
 
     <string name="mobile_pin_project">Pin project</string>
     <string name="mobile_unpin_project">Unpin project</string>

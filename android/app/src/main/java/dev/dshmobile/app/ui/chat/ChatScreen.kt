@@ -232,7 +232,7 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
     if (statsOpen && canShowStats && snapshot != null) ChatStatsOverlay(snapshot.statistics, peakNow) { statsOpen = false }
     if (rename && header != null) RenameDialog(header.title, model.phoneAction == "rename", model.phoneError != null && model.phoneErrorAction == "rename", { rename = false }) { title -> model.rename(title) { rename = false } }
     if (models) ModelSheet(model.modelCatalog, currentModel, model.modelsLoading, model.modelsFailed, model.phoneAction == "model", imagesNeeded,
-        model::loadModels, { models = false }) { selection -> model.selectModel(selection) { models = false } }
+        model::loadModels, { models = false }, savesDefault = state.capabilities?.sessionModelSelection != true) { selection -> model.selectModel(selection) { models = false } }
     if (cancel) AlertDialog(onDismissRequest = { cancel = false }, title = { Text(stringResource(R.string.mobile_cancel_title)) },
         text = { Text(stringResource(R.string.mobile_cancel_explanation)) },
         confirmButton = { TextButton(onClick = { cancel = false; model.cancelRun(haptic) }, enabled = snapshot != null && canCancel(visibleState) && !model.interactionBlocked, modifier = Modifier.testTag("stop_run_confirm")) { Text(stringResource(R.string.mobile_cancel_run)) } },

@@ -141,7 +141,7 @@ internal fun RenameDialog(title: String, busy: Boolean, error: Boolean, onDismis
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ModelSheet(catalog: ModelCatalog?, current: ModelSelection?, loading: Boolean, failed: Boolean, busy: Boolean, imagesNeeded: Boolean,
-    onRetry: () -> Unit, onDismiss: () -> Unit, onUseDefault: (() -> Unit)? = null, onSelect: (ModelSelection) -> Unit) {
+    onRetry: () -> Unit, onDismiss: () -> Unit, savesDefault: Boolean = true, onUseDefault: (() -> Unit)? = null, onSelect: (ModelSelection) -> Unit) {
     // A new chat has no running request, but it can go back to the computer's own default.
     val newChat = onUseDefault != null
     var search by rememberSaveable { mutableStateOf("") }
@@ -156,9 +156,10 @@ internal fun ModelSheet(catalog: ModelCatalog?, current: ModelSelection?, loadin
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp)) {
             if (pending == null) {
                 Text(stringResource(R.string.mobile_model_title), style = MaterialTheme.typography.titleLarge)
-                ModelDefaultNote()
+                if (savesDefault) ModelDefaultNote() else Spacer(Modifier.height(12.dp))
                 if (imagesNeeded) Text(stringResource(R.string.mobile_model_images_needed), color = LocalMobileColors.current.warning, style = MaterialTheme.typography.bodySmall)
-                if (loading) Spinner(Modifier.padding(20.dp), size = 20.dp)
+                // A refresh of a list already on screen stays silent: a spinner would change the height while the sheet opens.
+                if (loading && catalog == null) Spinner(Modifier.padding(20.dp).testTag("models_loading"), size = 20.dp)
                 if (failed) { PhoneError(stringResource(R.string.mobile_model_load_failed)); TextButton(onClick = onRetry) { Text(stringResource(R.string.mobile_retry_generic)) } }
                 if (catalog?.items?.isEmpty() == true) Text(stringResource(R.string.mobile_model_empty))
                 if ((catalog?.items?.size ?: 0) > 8) OutlinedTextField(search, { search = it }, placeholder = { Text(stringResource(R.string.mobile_model_search)) }, modifier = Modifier.fillMaxWidth())
@@ -187,7 +188,7 @@ internal fun ModelSheet(catalog: ModelCatalog?, current: ModelSelection?, loadin
                     IconButton(onClick = { pendingKey = null }, enabled = !busy) { Icon(MobileIcons.ChevronLeft, stringResource(R.string.mobile_model_choose_other)) }
                     Column(Modifier.weight(1f)) { Text(pending.name, style = MaterialTheme.typography.titleLarge); Text(pending.provider, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                ModelDefaultNote()
+                if (savesDefault) ModelDefaultNote()
                 Text(stringResource(R.string.mobile_model_effort_title), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMedium)
                 val defaultName = pending.reasoningEfforts.firstOrNull { it.id == pending.defaultEffort }?.name
                 Column(Modifier.fillMaxWidth().padding(top = 8.dp).selectableGroup().testTag("model_effort_picker")) {
@@ -206,7 +207,7 @@ internal fun ModelSheet(catalog: ModelCatalog?, current: ModelSelection?, loadin
     }
 }
 
-/** DSH has no per-chat model setting: selectModel also saves the choice as the default on the computer. */
+/** Only for a computer without sessionModelSelection: there the choice also becomes the DSH default. */
 @Composable
 internal fun ModelDefaultNote(modifier: Modifier = Modifier) = Text(stringResource(R.string.mobile_model_saves_default),
     modifier.padding(vertical = 8.dp).testTag("model_default_note"), style = MaterialTheme.typography.bodySmall,

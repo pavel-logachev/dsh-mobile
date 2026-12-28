@@ -35,13 +35,15 @@ internal class OfflineDemoRepository(
         Preset("preset-fix", if (russian) "Быстрый фикс" else "Quick fix"),
     )
 
+    /** Models and efforts as the official DeepSeek provider of DSH 0.4.0 lists them. */
+    private val demoEfforts = listOf("Off", "Low", "High", "Max").map { ReasoningEffort(it.lowercase(), it) }
     private val demoCatalog = ModelCatalog(
         items = listOf(
-            CatalogModel("deepseek", "deepseek-reasoner", "DeepSeek Reasoner", supportsImages = true),
-            CatalogModel("deepseek", "deepseek-chat", "DeepSeek Chat", supportsImages = false),
+            CatalogModel("deepseek-official", "deepseek-flash", "DeepSeek-V4.1-Flash", supportsImages = true, demoEfforts, "high"),
+            CatalogModel("deepseek-official", "deepseek-v4-pro", "DeepSeek-V4-Pro", supportsImages = false, demoEfforts, "high"),
             CatalogModel("anthropic", "claude-sonnet", "Claude Sonnet", supportsImages = true),
         ),
-        default = ModelSelection("deepseek", "deepseek-reasoner"),
+        default = ModelSelection("deepseek-official", "deepseek-flash"),
     )
 
     private val demoCapabilities = MobileCapabilities(
@@ -60,6 +62,8 @@ internal class OfflineDemoRepository(
         queue = true,
         rename = true,
         models = true,
+        createModelSelection = true,
+        sessionModelSelection = true,
         statistics = true,
     )
 
@@ -84,11 +88,11 @@ internal class OfflineDemoRepository(
         sessionStats = SessionStatsProjection(turns, steps, llmMs = steps * 9_400.0, toolMs = steps * 3_100.0,
             ttftMs = steps * 1_300.0, ttftSteps = steps, decodeMs = steps * 7_800.0, decodeTokens = steps * 420L),
         tokenUsage = TokenUsageProjection(uncachedInputTokens = context, cacheReadTokens = context * (steps - 1) * 3 / 5, cacheWriteTokens = 0, outputTokens = steps * 420L),
-        contextPressure = ContextPressureProjection(pressureTokens = context, projectedTokens = context, contextWindow = 128_000),
+        contextPressure = ContextPressureProjection(pressureTokens = context, projectedTokens = context, contextWindow = 1_048_576),
     )
 
     private fun seedDemoChats() {
-        val defaultModel = SessionModel("deepseek", "deepseek-reasoner")
+        val defaultModel = sessionModel(null)
         val s1 = SessionSummary(
             id = "demo-chat-question",
             title = if (russian) "Одна библиотека дат вместо двух" else "Consolidate date libraries",
@@ -101,7 +105,7 @@ internal class OfflineDemoRepository(
         )
         snapshots[s1.id] = SessionSnapshot(
             session = s1,
-            statistics = demoStatistics(1, 6, 21_480),
+            statistics = demoStatistics(1, 6, 64_200),
             messages = listOf(
                 ChatMessage("m1", "user", if (russian) "Проверь, какие библиотеки дат используются в проекте, и предложи оставить одну." else "Check which date libraries are used across the repo and suggest consolidating to one.", now - 5 * 60_000L),
                 ChatMessage("m2", "assistant", if (russian) "Нашел обе: **date-fns** используется в 14 модулях, **Day.js** – в 3. Прежде чем удалять одну из них, уточню у вас." else "Found both: **date-fns** is used in 14 modules and **Day.js** in 3. Before removing one, please confirm your preference.", now - 3 * 60_000L),
@@ -143,7 +147,7 @@ internal class OfflineDemoRepository(
         )
         snapshots[s2.id] = SessionSnapshot(
             session = s2,
-            statistics = demoStatistics(1, 14, 48_730),
+            statistics = demoStatistics(1, 14, 187_300),
             messages = listOf(
                 ChatMessage("m21", "user", if (russian) "Покажи пример нового обработчика реконнекта и diff исправления." else "Show the reconnect handler fix and a clean diff.", now - 16 * 60_000L),
                 ChatMessage(
@@ -152,7 +156,7 @@ internal class OfflineDemoRepository(
                     text = if (russian) {
                         """Заменил `scheduleAtFixedRate` на `scheduleWithFixedDelay`, чтобы после выхода телефона из Doze не возникал шторм тиков.
 
-> Все 551 unit-тестов и проверка lintRelease прошли без регрессий.
+> Unit-тесты и проверка lintRelease прошли без ошибок.
 
 ```kotlin
 // Безопасный цикл watchdog без накопления пропущенных тиков
@@ -177,7 +181,7 @@ internal class WatchdogScheduler(private val intervalMs: Long = 100L) {
                     } else {
                         """Replaced `scheduleAtFixedRate` with `scheduleWithFixedDelay` so waking from Doze never triggers a tick storm.
 
-> All 551 unit tests and release lint checks passed cleanly.
+> Unit tests and release lint checks passed.
 
 ```kotlin
 // Safe watchdog loop without catch-up bursts after sleep
@@ -221,7 +225,7 @@ More about Doze: [Android documentation](https://developer.android.com/training/
         )
         snapshots[s3.id] = SessionSnapshot(
             session = s3,
-            statistics = demoStatistics(1, 9, 33_150),
+            statistics = demoStatistics(1, 9, 121_500),
             messages = listOf(
                 ChatMessage("m31", "user", if (russian) "Ускорь сборку Gradle в CI и проверь кэш зависимостей." else "Speed up Gradle CI builds and audit dependency caching.", now - 4 * 60_000L),
                 ChatMessage("m32", "assistant", if (russian) "Проверяю текущие шаги workflow и ключи кэша `gradle/actions/setup-gradle`." else "Inspecting the current workflow steps and `gradle/actions/setup-gradle` cache keys.", now - 60_000L),
@@ -248,7 +252,7 @@ More about Doze: [Android documentation](https://developer.android.com/training/
         )
         snapshots[s4.id] = SessionSnapshot(
             session = s4,
-            statistics = demoStatistics(1, 11, 37_900),
+            statistics = demoStatistics(1, 11, 143_900),
             messages = listOf(
                 ChatMessage("m41", "user", if (russian) "Настрой rate-limit 20 req/min на /auth/login." else "Configure a 20 req/min rate limit on /auth/login.", now - 26 * 3600_000L - 60_000L),
                 ChatMessage("m42", "assistant", if (russian) "Готово. Добавил sliding-window лимитер (20 запросов/мин на IP) и покрыл тестами 429 + `Retry-After`." else "Done. Added a sliding-window limiter (20 req/min per IP) with unit tests covering 429 and `Retry-After`.", now - 26 * 3600_000L),
@@ -299,7 +303,12 @@ More about Doze: [Android documentation](https://developer.android.com/training/
         publish()
     }
 
-    override suspend fun createSession(workspaceId: String, presetId: String?, requestId: String) {
+    private fun sessionModel(selection: ModelSelection?) = (selection ?: demoCatalog.default!!).let { SessionModel(it.provider, it.model, it.reasoningEffort) }
+
+    override suspend fun createSession(workspaceId: String, presetId: String?, requestId: String) =
+        createSessionWithSelection(workspaceId, presetId, requestId, null)
+
+    override suspend fun createSessionWithSelection(workspaceId: String, presetId: String?, requestId: String, selection: ModelSelection?) {
         val id = "demo-${UUID.randomUUID().toString().take(8)}"
         val summary = SessionSummary(
             id = id,
@@ -308,7 +317,7 @@ More about Doze: [Android documentation](https://developer.android.com/training/
             updatedAt = System.currentTimeMillis(),
             running = false,
             canExecute = true,
-            model = SessionModel("deepseek", "deepseek-reasoner"),
+            model = sessionModel(selection),
         )
         snapshots[id] = SessionSnapshot(
             session = summary,
@@ -372,6 +381,7 @@ More about Doze: [Android documentation](https://developer.android.com/training/
                 cursor = current.cursor + 1,
                 activity = "idle",
                 activityDetail = null,
+                statistics = current.statistics ?: demoStatistics(1, 3, 18_400),
             )
             publish()
         }
@@ -401,7 +411,7 @@ More about Doze: [Android documentation](https://developer.android.com/training/
     override suspend fun selectModel(selection: ModelSelection) {
         val id = currentSessionId ?: return
         val snap = snapshots[id] ?: return
-        val next = SessionModel(selection.provider, selection.model, selection.reasoningEffort)
+        val next = sessionModel(selection)
         snapshots[id] = snap.copy(session = snap.session.copy(model = next), model = next)
         publish()
     }

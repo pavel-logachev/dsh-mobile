@@ -70,6 +70,7 @@ internal fun NewChatSheet(state: MobileState, preferredProject: String?, onDismi
     var preset by rememberSaveable { mutableStateOf<String?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
     val canChooseModel = state.capabilities?.models == true && state.capabilities?.createModelSelection == true
+    val savesDefault = state.capabilities?.sessionModelSelection != true
     var selectedProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedModel by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedEffort by rememberSaveable { mutableStateOf<String?>(null) }
@@ -150,7 +151,7 @@ internal fun NewChatSheet(state: MobileState, preferredProject: String?, onDismi
                     Icon(MobileIcons.ChevronDown, null, Modifier.size(IconSize.Meta))
                 }
                 // Nothing changes on the computer until a model is chosen, so the note appears with the choice.
-                if (modelSelection != null) ModelDefaultNote()
+                if (modelSelection != null && savesDefault) ModelDefaultNote()
                 if (modelsFailed) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.mobile_model_load_failed), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.error)
                     TextButton(onClick = onRetryModels) { Text(stringResource(R.string.mobile_retry_generic)) }
@@ -191,7 +192,7 @@ internal fun NewChatSheet(state: MobileState, preferredProject: String?, onDismi
         }
     }
     if (pickingModel && canChooseModel) ModelSheet(catalog, modelSelection, modelsLoading, modelsFailed, false, false,
-        onRetry = onRetryModels, onDismiss = { pickingModel = false },
+        onRetry = onRetryModels, onDismiss = { pickingModel = false }, savesDefault = savesDefault,
         onUseDefault = { selectedProvider = null; selectedModel = null; selectedEffort = null; pickingModel = false }, onSelect = { selection ->
             selectedProvider = selection.provider
             selectedModel = selection.model

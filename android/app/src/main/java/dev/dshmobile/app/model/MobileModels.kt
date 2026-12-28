@@ -60,6 +60,8 @@ data class MobileCapabilities(
     val questionSkip: Boolean = false, val fileDownload: Boolean = false,
     val steer: Boolean = false, val queue: Boolean = false, val rename: Boolean = false, val models: Boolean = false,
     val createModelSelection: Boolean = false,
+    /** The choice is stored in that chat only. Older plugins and DSH up to 0.2.1 also change the default on the computer. */
+    val sessionModelSelection: Boolean = false,
     val statistics: Boolean = false,
 )
 

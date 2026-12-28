@@ -31,6 +31,7 @@ class NewChatModelSelectionTest {
         val oldJson = """{"sessions":true,"textPrompt":true,"cancel":true,"liveSnapshots":false,"attachments":false,"questions":false,"approvals":false,"push":false}"""
         val old = Json { ignoreUnknownKeys = true }.decodeFromString<MobileCapabilities>(oldJson)
         assertFalse(old.createModelSelection)
+        assertFalse("an older plugin also changes the DSH default", old.sessionModelSelection)
         val new = Json { ignoreUnknownKeys = true }.decodeFromString<MobileCapabilities>(oldJson.replace("\"sessions\":true", "\"sessions\":true,\"createModelSelection\":true"))
         assertTrue(new.createModelSelection)
     }

@@ -5,6 +5,9 @@ import dev.dshmobile.app.model.AnswerItem
 import dev.dshmobile.app.model.ConnectionState
 import dev.dshmobile.app.model.ModelSelection
 import dev.dshmobile.app.model.QuestionAnswer
+import dev.dshmobile.app.model.SessionModel
+import dev.dshmobile.app.model.validNewChatModelSelection
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,5 +59,31 @@ class OfflineDemoRepositoryTest {
         assertFalse(exited)
         repo.forget()
         assertTrue(exited)
+    }
+
+    @Test
+    fun newChatKeepsItsChosenModelAndEffortAndGetsStatisticsAfterTheFirstReply() = runTest {
+        val repo = OfflineDemoRepository(ApplicationProvider.getApplicationContext(), backgroundScope) {}
+        val capabilities = requireNotNull(repo.state.value.capabilities)
+        assertTrue(capabilities.models && capabilities.createModelSelection && capabilities.sessionModelSelection)
+        val catalog = repo.models()
+        val chosen = ModelSelection("deepseek-official", "deepseek-v4-pro", "max")
+        assertTrue(validNewChatModelSelection(catalog, chosen))
+        assertTrue(validNewChatModelSelection(catalog, catalog.default))
+        val seeded = repo.state.value.sessions.first().model
+
+        repo.createSessionWithSelection("demo-app", null, "req-demo-2", chosen)
+        assertEquals(SessionModel("deepseek-official", "deepseek-v4-pro", "max"), repo.state.value.snapshot!!.model)
+        assertEquals(null, repo.state.value.snapshot!!.statistics)
+        repo.sendMessage("Synthetic task")
+        advanceTimeBy(2_000)
+        val answered = repo.state.value.snapshot!!
+        assertEquals("idle", answered.activity)
+        assertEquals("deepseek-v4-pro", answered.model!!.id)
+        assertNotNull(answered.statistics)
+
+        // The choice stays in that chat: another new chat starts with the demo default.
+        repo.createSession("demo-app", null, "req-demo-3")
+        assertEquals(seeded, repo.state.value.snapshot!!.model)
     }
 }
