@@ -4,7 +4,7 @@ DSH Mobile is an independent companion; 0.9.0 remains subject to the [release ve
 
 ## Trust assumptions
 
-- The adapter requires an explicit `dshVersion` declaration from an exact allowlist of inspected releases (`0.2.0-rc.2`, `0.2.1-alpha.1`, `0.2.1-rc.5`); no semver range is accepted. Setup may read `dsh --version` to fill it, but the plugin itself does not detect the installation. A version declaration is not live compatibility evidence.
+- The adapter requires an explicit `dshVersion` declaration from an exact allowlist of inspected releases (`0.2.0-rc.2`, `0.2.1-alpha.1`, `0.2.1-rc.5`, `0.2.2-rc.5`, `0.2.3-alpha.4`, `0.3.0-rc.1`, `0.3.0-rc.5`, `0.4.0-rc.1`); no semver range is accepted. Setup may read `dsh --version` to fill it, but the plugin itself does not detect the installation. A version declaration is not live compatibility evidence.
 - The owner trusts the host computer, its DSH installation, configured model/providers and the granted device. Host compromise is outside the protection offered by a phone client.
 - Android Keystore protects stored credentials; it is not a guarantee against an unlocked, rooted or compromised device. A trusted user's screenshots, keyboard and screen sharing can disclose chat contents.
 - The companion exposes a narrow session API, not arbitrary RPC, a terminal or a filesystem browser. Read and execute grants are distinct. An operator can explicitly choose permissions for **all current and future registered DSH projects**, represented by `['*']` grants. This intentionally broad trust is not a least-privilege default; explicit-list scope remains available.

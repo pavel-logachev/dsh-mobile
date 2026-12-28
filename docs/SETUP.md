@@ -40,6 +40,11 @@ Require **Node 24.x** and an exact DSH version in this explicit allowlist:
 | `0.2.0-rc.2` | `4.0.4` | declarations + compiled JS; historical isolated full/registry canaries (`f7c35df`) |
 | `0.2.1-alpha.1` | `4.0.5-alpha.1` | declarations + compiled JS; historical isolated full/registry canaries (`f7c35df`) |
 | `0.2.1-rc.5` | `~4.0.5` | declarations + compiled JS; repaired full isolated canary (`32eb825`), see [evidence matrix](DSH_CANARY.md#compatibility-evidence) |
+| `0.2.2-rc.5` | `4.1.0` | declarations + compiled JS; full, registry and phone canaries |
+| `0.2.3-alpha.4` | `4.2.0` | declarations + compiled JS; full, registry and phone canaries |
+| `0.3.0-rc.1` | `4.2.0` | declarations + compiled JS; full, registry and phone canaries |
+| `0.3.0-rc.5` | `4.2.1` | declarations + compiled JS; full, registry and phone canaries |
+| `0.4.0-rc.1` | `4.3.0` | declarations + compiled JS; full, registry and phone canaries |
 
 Do not accept an arbitrary semver range, “latest”, matching method names, or an unverified version string. The plugin requires an explicit `dshVersion` declaration. The installer checks the real `dsh --version`; standalone setup defaults to auto-detection and validates its output. If `dsh` is not on PATH, locate the owner's already-installed trusted launcher and pass `-DshCommand '<absolute launcher>'` to the installer. Do not download another DSH runtime or change a running installation just to make preflight succeed.
 
@@ -59,21 +64,21 @@ Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
 
 DSH may use its **own Node**, a bundled executable or an absolute path rather than PATH. Conversely, an existing DSH may use the same system Node as the companion. Verify that executable's version as well: the plugin executes inside DSH, so a Node 24 on PATH alone does not prove that the mounted plugin has Node 24's SQLite support. A separate Node 24 for administration does not upgrade DSH's in-process runtime. **Do not blindly replace the Node that DSH runs on**, change its launcher/PATH, or restart it to satisfy companion preflight. If the proposed installer affects that executable, stop and review an owner-approved migration or a separate Node 24 installation with a process-local PATH for the companion.
 
-**ASK THE USER 1a:** A prerequisite is missing or incompatible. May I download and install/upgrade the named Node 24 or OpenSSL 3 package from the source below, with the displayed version, architecture, location, PATH/elevation impact and any effect on the existing DSH launcher? This is separate from companion consent; do not install anything before the answer. If compatible copies already exist, reuse them without installation.
+**ASK THE USER 1a:** A prerequisite is missing or incompatible. May I download and install/upgrade the named Node 24 or OpenSSL 3/4 package from the source below, with the displayed version, architecture, location, PATH/elevation impact and any effect on the existing DSH launcher? This is separate from companion consent; do not install anything before the answer. If compatible copies already exist, reuse them without installation.
 
 - **Node 24 LTS Windows installer:** use [nodejs.org Downloads](https://nodejs.org/en/download), explicitly select **v24.x LTS**, Windows and the PC's x64/ARM64 architecture, then the `.msi` installer. Do not choose Current or another LTS major. The [official v24.21.0 LTS release page](https://nodejs.org/en/blog/release/v24.21.0) supplies the Windows installers and signed SHASUMS; follow [Node's binary-verification instructions](https://github.com/nodejs/node#verifying-binaries), compare `Get-FileHash -Algorithm SHA256` with the verified SHASUMS and review `Get-AuthenticodeSignature` before executing the MSI. Prefer the current reviewed 24.x security patch, not a permanently pinned old patch.
 - **Optional winget:** the Microsoft community package `OpenJS.NodeJS.LTS` points to nodejs.org's x64/ARM64 MSI and its hashes. That package ID can move to a future LTS major. Run `winget show --id OpenJS.NodeJS.LTS --exact --source winget` locally first and require the displayed version to be **24.x** with a nodejs.org installer; do not assume the unqualified LTS command still maps to 24. After the consent above, `winget install --id OpenJS.NodeJS.LTS --exact --source winget --version <REVIEWED_24_X_VERSION>` is an alternative to the reviewed MSI. If the current community manifest lags an official security patch, use the official MSI rather than installing the older patch just for convenience.
-- **OpenSSL 3:** first reuse a trusted [Git for Windows](https://gitforwindows.org/) installation's bundled `openssl.exe`. Its [release notes](https://github.com/git-for-windows/build-extra/blob/main/ReleaseNotes.md) list the bundled OpenSSL version. Depending on the Git version/architecture, the executable is under `mingw64/bin`, `ucrt64/bin` or `usr/bin`; verify the exact installed path/version. Do not install/upgrade Git solely for this without consent or add all of its directories to global PATH. If Git/OpenSSL is absent, the owner may approve the Git installer from that official site, or [Shining Light Productions' Windows OpenSSL](https://slproweb.com/products/Win32OpenSSL.html), an independent distributor: choose a maintained **3.x** build for the PC architecture (the Light package includes the CLI), verify its [published SHA-256](https://github.com/slproweb/opensslhashes/) and installer signature, and keep DLLs in the package directory rather than copying them into Windows system directories. Do not download an arbitrary search-result binary or OpenSSL 4 for this 3.x-only setup.
+- **OpenSSL 3 or 4:** first reuse a trusted [Git for Windows](https://gitforwindows.org/) installation's bundled `openssl.exe`. Its [release notes](https://github.com/git-for-windows/build-extra/blob/main/ReleaseNotes.md) list the bundled OpenSSL version. Depending on the Git version/architecture, the executable is under `mingw64/bin`, `ucrt64/bin` or `usr/bin`; verify the exact installed path/version. Do not install/upgrade Git solely for this without consent or add all of its directories to global PATH. If Git/OpenSSL is absent, the owner may approve the Git installer from that official site, or [Shining Light Productions' Windows OpenSSL](https://slproweb.com/products/Win32OpenSSL.html), an independent distributor: choose a maintained **3.x or 4.x** build for the PC architecture (the Light package includes the CLI), verify its [published SHA-256](https://github.com/slproweb/opensslhashes/) and installer signature, and keep DLLs in the package directory rather than copying them into Windows system directories. Do not download an arbitrary search-result binary, and do not use OpenSSL 1.x or LibreSSL: setup rejects them.
 
 After any approved installation, open a **new PowerShell shell** so command discovery sees the intended executable, and verify again before preparing TLS:
 
 ```powershell
 Get-Command node, openssl -ErrorAction SilentlyContinue | Select-Object Name, Source
 node --version                  # Must be v24.x.
-openssl version                 # Must be OpenSSL 3.x when it is on PATH.
+openssl version                 # Must be OpenSSL 3.x or 4.x when it is on PATH.
 # For bundled Git/OpenSSL not on PATH, use the exact installed path instead:
 $openssl = '<ABSOLUTE_VERIFIED_OPENSSL_EXE>'
-& $openssl version              # Must be OpenSSL 3.x; do not change global PATH.
+& $openssl version              # Must be OpenSSL 3.x or 4.x; do not change global PATH.
 # If using a separate companion Node, verify its absolute executable in this shell too.
 ```
 
@@ -211,7 +216,7 @@ After scanning, confirm a new device in `devices`; do not print its bearer token
 
 1. More than one registered project appears in the expected sidebar order; the current workspace/session is not replaced with a mock fixture.
 2. The phone can read an existing approved session. Add/rename a test project on the desktop: it appears without re-pairing/reloading. Archived sessions stay hidden; missing directories stay omitted.
-3. If execution was approved, create one synthetic conversation, send a harmless prompt, observe provisional output become the authoritative final text, and stop with the current observation. With host plugin 0.7.0 or later (current release: 0.9.0), agent questions can be answered or skipped from the phone; approvals still require the desktop, and the phone must not pretend a pending approval is idle.
+3. If execution was approved, create one synthetic conversation, send a harmless prompt, observe provisional output become the authoritative final text, and stop with the current observation. With host plugin 0.7.0 or later (current release: 1.1.0), agent questions can be answered or skipped from the phone; approvals still require the desktop, and the phone must not pretend a pending approval is idle.
 4. Disconnect/reconnect while work runs: desktop execution continues; reconnect replaces history with an authoritative snapshot. Do not automatically resend an uncertain command with a new request ID.
 5. For Tailscale, repeat on mobile data with the LAN disconnected. A local unit test or canary is **not** physical-phone/network acceptance.
 

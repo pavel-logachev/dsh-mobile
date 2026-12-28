@@ -1,6 +1,6 @@
 # Isolated real-DSH canary
 
-This canary executes the **actual installed DSH SessionController** and the companion's in-process adapter, with a deterministic implementation of the official `LlmAdapter` interface. The full graph and registry-mode acceptance are verified against **0.2.1-rc.5**, **0.2.2-rc.5**, **0.2.3-alpha.4** and **0.3.0-rc.1**. The host also retains 0.2.0-rc.2 and 0.2.1-alpha.1 on historical canary evidence. rc.4 is excluded from the host allowlist without its own canary/live acceptance. See [compatibility evidence](#compatibility-evidence). It is not a replacement SessionController, RPC stub, or fixture host. Its model output is synthetic; it does not prove an external model, the user's running DSH profile, a production plugin mount, or physical-phone network acceptance.
+This canary executes the **actual installed DSH SessionController** and the companion's in-process adapter, with a deterministic implementation of the official `LlmAdapter` interface. The full graph and registry-mode acceptance are verified against **0.2.1-rc.5**, **0.2.2-rc.5**, **0.2.3-alpha.4**, **0.3.0-rc.1**, **0.3.0-rc.5** and **0.4.0-rc.1**. The host also retains 0.2.0-rc.2 and 0.2.1-alpha.1 on historical canary evidence. rc.4 is excluded from the host allowlist without its own canary/live acceptance. See [compatibility evidence](#compatibility-evidence). It is not a replacement SessionController, RPC stub, or fixture host. Its model output is synthetic; it does not prove an external model, the user's running DSH profile, a production plugin mount, or physical-phone network acceptance.
 
 ## Compatibility evidence
 
@@ -12,8 +12,33 @@ This canary executes the **actual installed DSH SessionController** and the comp
 | `0.2.2-rc.5` | Verified for 1.0.0 on isolated installed `0.2.2-rc.5` runtime (`dsh-tool-executor-native`, `dsh-api-gateway`, `team/mode` non-surface event): `typecheck.mjs` 0 diagnostics, full isolated canary **25/25** (0 network/subprocess/outside writes, clean disposal), `--registry-check` **23/23**. |
 | `0.2.3-alpha.4` | Verified for 1.0.0 on isolated installed `0.2.3-alpha.4` runtime (`dsh-session-store` + `dsh-session-data-persisted`, `dsh-tool-registry-native`, `action-cards/decision` and `workspace-root/change` non-surface events, Cordis 4.2): `typecheck.mjs` 0 diagnostics, full isolated canary **25/25**, `--registry-check` **23/23**. |
 | `0.3.0-rc.1` | Verified for 1.0.0 on isolated installed `0.3.0-rc.1` runtime (`dsh-session-store` + `dsh-session-data-persisted`, `dsh-tool-registry-native`, `action-cards/decision` and `workspace-root/change` non-surface events, Cordis 4.2): `typecheck.mjs` 0 diagnostics, full isolated canary **25/25**, `--registry-check` **23/23**. |
+| `0.3.0-rc.5` | Verified for 1.1.0 on the isolated installed runtime (Cordis 4.2.1). Declarations of the session, workspace and workspace-registry controllers and the 65 known event types are the same as in `0.3.0-rc.1`. `typecheck.mjs` 0 diagnostics, full canary **28/28**, `--registry-check` **24/24**, phone canary **13/13**. |
+| `0.4.0-rc.1` | Verified for 1.1.0 on the isolated installed runtime (Cordis 4.3.0). New durable event `environment/change`, `events` instead of `page`, environments instead of one workspace path (see below). `typecheck.mjs` 0 diagnostics, full canary **28/28**, `--registry-check` **27/27**, phone canary **13/13**. |
 
-The earlier documentation admitted `0.2.1-rc.4` based on inspected similarity to rc.5, not a separate acceptance run. That is insufficient: the release host rejects rc.4. The canary runner's broader manifest-selection list is not a host support promise. The repaired rc.5 graph/subagent API has not been rerun against the older runtimes. New entries require declarations/compiled implementation inspection and recorded isolated-canary or live-acceptance evidence, not method presence.
+### Runs for 1.1.0
+
+All runs used separately installed runtimes, 0 network attempts, 0 subprocesses, 0 writes outside the owned run, and ended with a disposed graph and removed synthetic state.
+
+| DSH | Cordis | `typecheck.mjs` | Full `run.mjs` | `--registry-check` | Phone canary |
+|---|---|---|---|---|---|
+| `0.2.2-rc.5` | 4.1.0 | 0 diagnostics | 28/28 | 24/24 | 13/13 |
+| `0.2.3-alpha.4` | 4.2.0 | 0 diagnostics | 28/28 | 24/24 | 13/13 |
+| `0.3.0-rc.1` | 4.2.0 | 0 diagnostics | 28/28 | 24/24 | 13/13 |
+| `0.3.0-rc.5` | 4.2.1 | 0 diagnostics | 28/28 | 24/24 | 13/13 |
+| `0.4.0-rc.1` | 4.3.0 | 0 diagnostics | 28/28 | 27/27 | 13/13 |
+
+`0.2.0-rc.2`, `0.2.1-alpha.1` and `0.2.1-rc.5` stay on their earlier evidence and were not rerun for 1.1.0. The phone canary is `host/test/phone-real-canary.mjs`: rename, model choice, queue and steer, questions, attachments and files against the real DSH services.
+
+### What 0.4.0-rc.1 changed for the companion
+
+- Every session started from a registered workspace now writes a durable `environment/change` event in its first turn. The host does not know how to skip an unknown required event, so without the new entry in its list of known events every such chat would open as unsupported.
+- `SessionController.page()` is gone. `events(request, signal)` is the same read and has existed since 0.2.2; the host uses it when present and `page` otherwise.
+- A workspace no longer has `path` or `status()`. It has a default environment, and the environment registry holds the main directory. Several workspaces may start in the same folder, so the host asks the registry which workspace owns a session instead of comparing folders. Host 1.0.0 answers `workspace_registry_unavailable` on this version.
+- Full-text search, session fork and queue resume are new upstream calls. The companion does not use them.
+
+The runs also found an older defect: since `0.2.3-alpha.4` the model catalog lives in the `modelController` service, so host 1.0.0 did not offer model choice on `0.2.3-alpha.4` and `0.3.0-rc.1`. Host 1.1.0 reads the catalog from its actual owner, and the canary now checks it.
+
+The earlier documentation admitted `0.2.1-rc.4` based on inspected similarity to rc.5, not a separate acceptance run. That is insufficient: the release host rejects rc.4. The canary runner accepts the same exact versions as the host. The repaired rc.5 graph/subagent API has not been rerun against the older runtimes. New entries require declarations/compiled implementation inspection and recorded isolated-canary or live-acceptance evidence, not method presence.
 
 ## Run
 
@@ -32,6 +57,14 @@ The installation output anchor is `$HOME/Documents/DeepSeekHarness`, resolved be
 ```powershell
 node tools/dsh-canary/run.mjs --runtime-root '<installation>/runtime'
 node tools/dsh-canary/typecheck.mjs '<installation>/runtime'
+```
+
+`DSH_MOBILE_CANARY_RUNTIME` selects the runtime for the scripts that take no option, the unit tests and the phone canary:
+
+```powershell
+$env:DSH_MOBILE_CANARY_RUNTIME = '<installation>/runtime'
+node --test tools/dsh-canary/*.test.mjs
+node host/test/phone-real-canary.mjs
 ```
 
 The only output root is `<installation>/cache/dsh-mobile/canary`, **independent of `--runtime-root`**. Selecting `<installation>/cache/<staged-alpha>/runtime` does not create nested `cache/cache/...`; a normal canonical `--cache-root '<installation>/cache/dsh-mobile/canary'` remains valid. `--cache-root` may name that exact root, not an arbitrary directory or a sibling of an alternate runtime. A unique `run-*` child owns the synthetic home, JSONL sessions, storage, attachments, workspace and temporary files. All versions, including alpha runs, write receipts at `<installation>/cache/dsh-mobile/canary/run-<unique>/receipt.json`; use the actual `receiptPath` returned by each run, not a guessed historical staging path. Acceptance is bounded by `--timeout-ms` (default 45000, maximum 120000). Successful cleanup leaves only the synthetic receipt.
@@ -54,7 +87,7 @@ The canary asserts that the companion and registry share a realm, the required s
 
 The installed `sdk-minimal` template includes an external model adapter and shell/tool plugins. The normal base/profile graph also has live credential/account, configuration and telemetry services. A template name therefore cannot establish a credential-free canary.
 
-The harness imports the installed official package exports and composes a new Cordis Context directly. It does not start the CLI, copy a profile, load a home patch, start a replacement DSH GUI, or inject into the user's running process. The canary runner (distinct from the host compatibility gate) checks installed DSH manifests against its historical selection list `0.2.0-rc.2`, `0.2.1-alpha.1`, `0.2.1-rc.4`, `0.2.1-rc.5`, and every DSH component must match the selected runtime; entry SHA-256 hashes are written to the receipt. Cordis and timer packages retain their independently versioned versions.
+The harness imports the installed official package exports and composes a new Cordis Context directly. It does not start the CLI, copy a profile, load a home patch, start a replacement DSH GUI, or inject into the user's running process. The canary runner (distinct from the host compatibility gate) checks installed DSH manifests against the exact versions `0.2.0-rc.2`, `0.2.1-alpha.1`, `0.2.1-rc.5`, `0.2.2-rc.5`, `0.2.3-alpha.4`, `0.3.0-rc.1`, `0.3.0-rc.5`, `0.4.0-rc.1`, and every DSH component must match the selected runtime; entry SHA-256 hashes are written to the receipt. Cordis and timer packages retain their independently versioned versions.
 
 Actual services include the LLM registry, Agent registry/factory/loop, default-model selection, Session store, JSONL persistence, query/projection services, workspace registry, JSON/domain storage, local FS/attachments, Typert registry, commands, client connection/file uploads, system-prompt service, empty native ToolRuntime and SessionController. The graph mounts the official remote-access service (required by rc.5 SessionController, without a web server) and working-directory service with its fallback rooted in the synthetic workspace. The optional preset registry is absent: the companion reports an empty preset catalog, not a fabricated preset. No tools are advertised or executable.
 
@@ -69,11 +102,13 @@ File uploads require the real client connection service, whose BrowserAuth initi
 5. Reconnect receives an authoritative replacement snapshot containing the completed turn and original requestId.
 6. Explicit real controller cancellation reaches the custom adapter's AbortSignal and settles to idle.
 7. Actual JSONL durability barrier, disposal, then a new Context over the isolated persisted state.
-8. Cold `list`, `inspect`, `page`, `projections` and one opening `follow` snapshot leave both Session and Agent unattached, with zero LLM calls.
+8. Cold `list`, `events` (`page` before 0.2.2), `projections` and one opening `follow` snapshot leave both Session and Agent unattached, with zero LLM calls.
 9. Built companion adapter: absent-preset/session catalogs, cold-safe snapshot/watch, create/adopt, prompt, normalized provisional text, disconnect/reconnect and conservative observed-cursor cancellation.
 10. Real in-process fork, spawn and nested fork through rc.5 `subagents.startActivation`: durable descriptor/provider/parent links, idle main Agent with one/two running descendants, watch transition back to zero, hidden child addresses/catalog entries, exact completed child results and released child Agents. `delivery: 'caller'` returns results without waking the idle parent; activation disposal owns cleanup.
+11. Chat statistics from the real `dsh-session-stats` and `dsh-token-meter` projections, the model catalog from its real owner, and a new chat created with a chosen model through the real `selectModel`.
+12. On 0.4.0 in registry mode: the `environment/change` record of a real first turn, two workspaces that share one folder, and a session that follows its workspace account after a move.
 
-The current full rc.5 run records **25 checks** across controller (7), subagents (6), cold reads (4) and mobile adapter (8), including `mobile-prompt-outcomes-real-durable-journal-running-completed-replay`, with no phase skips: 6 deterministic calls before remount (3 controller + 3 children) and 2 after remount. The original repair at `32eb825` recorded 24 checks before the prompt-outcomes check was added. `--controller-only` and `--registry-check` remain separate diagnostic modes, not substitutes for this full release gate. Unit tests additionally inject observer failures with one active child and with nested active children, and require no remaining Agents, model streams or subagent service before reusing the Context.
+The full run records **28 checks** across controller (7), subagents (6), cold reads (4) and mobile adapter (11) since 1.1.0, with no phase skips (1.0.0 recorded 25, without the last three adapter checks for statistics, model catalog and create with a model): 6 deterministic calls before remount (3 controller + 3 children) and 2 after remount. The original repair at `32eb825` recorded 24 checks before the prompt-outcomes check was added. `--controller-only` and `--registry-check` remain separate diagnostic modes, not substitutes for this full release gate. Unit tests additionally inject observer failures with one active child and with nested active children, and require no remaining Agents, model streams or subagent service before reusing the Context.
 
 The cold-read boundary is essential: rc.2 `follow` promotes a prepared persisted session **after the opening snapshot is yielded**. Cold reads call `next()` once, then abort/`return()`, never a second pull. The companion watcher polls cold-safe authoritative openings rather than accidentally resuming a session.
 
@@ -113,6 +148,8 @@ The delegating operator should own/manage a long-lived background job. The canar
 A one-use pairing offer with read/execute grants for only `canary` is written to the private cache invitation as `{version:1,baseUrl,pairingToken}` (no pin for loopback HTTP). The token is never printed. The stderr `CANARY_READY` record contains only baseUrl, invitation/ready paths and lifetime. By default the invitation lives in the owned `run-*` child. Optional `--invitation-file '<installation>/cache/dsh-mobile/canary/<unique-name>.json'` is permitted only within that cache, with an existing nonredirected parent and exclusive creation; existing files are not overwritten or removed on failed creation.
 
 The nonsensitive ready metadata includes `mode: isolated-dsh-canary`, workspace/host names, existingSessionId/existingMessage, createdSessionTitle, exact prompt/expectedAssistantText, expiresAt and closesAt. It may be consumed by a debug Android acceptance runner; do not display or copy the invitation token into logs or tracked test configuration.
+
+The serve carrier also offers the model catalog, model choice and chat statistics of the real services, so the app can be checked end to end. Other phone features stay off in it.
 
 Exactly three synthetic strings are admitted by the serve carrier before reaching DSH: the two cancellation prompts above and:
 

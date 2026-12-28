@@ -32,7 +32,7 @@ All other routes require `Authorization: Bearer <deviceToken>`. Device revoke is
 
 ## Reads
 
-- `GET /capabilities` → `{protocolVersion:1, hostVersion, hostName, upstreamVersion, capabilities:{sessions:true, textPrompt:true, cancel:true, liveSnapshots:true, steer, queue, rename, models, questions, questionSkip, attachments, fileDownload, approvals:false, push:false}, storage:{pendingCleanups,cleanupFailures}}`. Host plugin 0.9.0 publishes `hostVersion:"0.9.0"`, the separate phone feature flags introduced in 0.7.0 and described in [Phone features](#phone-features-additive-v1-extension-host-plugin-070), and the notification fields described in [Background notifications](#background-notifications--phase-1-as-built); `approvals` stays `false`. `storage` is path-free operational evidence: the number of staged entries awaiting cleanup and the number of failed unlink/retry operations since process start.
+- `GET /capabilities` → `{protocolVersion:1, hostVersion, hostName, upstreamVersion, capabilities:{sessions:true, textPrompt:true, cancel:true, liveSnapshots:true, steer, queue, rename, models, createModelSelection, statistics, questions, questionSkip, attachments, fileDownload, approvals:false, push:false}, storage:{pendingCleanups,cleanupFailures}}`. Host plugin 1.1.0 publishes `hostVersion:"1.1.0"`, the separate phone feature flags introduced in 0.7.0 (`createModelSelection` and `statistics` since 1.1.0) and described in [Phone features](#phone-features-additive-v1-extension-host-plugin-070), and the notification fields described in [Background notifications](#background-notifications--phase-1-as-built); `approvals` stays `false`. `storage` is path-free operational evidence: the number of staged entries awaiting cleanup and the number of failed unlink/retry operations since process start.
 - `GET /workspaces` → `{items:[{id,name,canExecute}]}`. IDs map to owner-selected canonical roots: configured opaque IDs in legacy explicit-list mode, or DSH workspace UUIDs in live registry mode. Registry order matches the sidebar, names are sanitized, missing directories are omitted and the first 100 registrations bound the scope. No raw paths in client responses. Permission policy is host-local; wildcard `['*']` grants cover current/future source workspaces without any new mobile request field.
 - `GET /presets` → `{items:[{id,name}]}`. Empty list means host default only.
 - `GET /sessions?workspaceId=<optional>&limit=50&cursor=<optional>` → `{items:[Session],nextCursor:null|string}`. Maximum limit 100; nextCursor is an opaque validated keyset position. A session whose updatedAt moves above the cut is not repeated on later pages; refresh the first page for a fresh index. Filter unauthorized sessions before pagination. Exclude subagent sessions and, in registry mode, archived sessions before pagination. Exclude `blank:true` sessions except IDs created by mobile (including a returned adopted ID), retained in host state for seven days, at most 256 IDs, until observed nonblank. Missing `blank` fails open. This index filter does not restrict GET/SSE by ID. Each request resolves distinct cwd bindings anew; no cross-request cached workspace identity may authorize metadata.
@@ -151,7 +151,7 @@ Derivation reads the raw durable journal, not the bounded transcript/surface. SQ
 
 The original wire bodies are unchanged; host plugin 0.7.0 added only optional message fields and new routes (see [Phone features](#phone-features-additive-v1-extension-host-plugin-070)), and host plugin 0.7.1 additionally records sessions accepted through `POST /sessions` for the session index (see `GET /sessions` in [Reads](#reads)). Internally the server binds each action to its authorized workspace ID; the adapter rechecks fresh scope and rejects a different workspace mapping before calling DSH. Registry-archived sessions are not valid prompt or cancellation targets. Grant revocation after adapter entry still does not retroactively cancel already-dispatched work.
 
-- `POST /sessions` body `{requestId, workspaceId, presetId?:string}` → CommandReceipt; accepted receipt result `{sessionId}`.
+- `POST /sessions` body `{requestId, workspaceId, presetId?:string, model?:{provider, model, reasoningEffort?}}` → CommandReceipt; accepted receipt result `{sessionId}`. `presetId` selects the initial DSH agent preset. `model` requires the `createModelSelection` capability and selects the initial model/effort before the accepted receipt is returned.
 - `POST /sessions/{id}/messages` body `{requestId, text, delivery?:"queue"|"steer", uploadIds?:string[]}` → CommandReceipt. Without `delivery` the message is sent in DSH queue mode; steer happens only when the client explicitly sends `delivery:"steer"` (requires the `steer` flag), never automatically. Reject oversized text; empty text is allowed only when the message has attachments (`uploadIds`, requires the `attachments` flag). Since host plugin 0.7.0 the host passes DSH a per-device id derived from the requestId for correlation, not the mobile requestId itself (see [Request IDs](#request-ids)).
 - `POST /sessions/{id}/cancellations` body `{requestId, expectedCursor}` → CommandReceipt. expectedCursor is the safe integer >= -1 from the client's last authoritative snapshot; server and adapter recheck it and running state before admission, rejecting stale state with 409. Cancellation requests a stop of the session's active turn at host admission, not an immutable historical run. DSH rc.2 exposes no atomic target-run conditional cancel, so the conservative cursor guard reduces stale requests but is not a run-identity guarantee. Never replay cancel automatically; refresh and require a new explicit action after conflict. Accepted means requested, not proof the task has already stopped.
 
@@ -179,7 +179,7 @@ A surviving newer witness can detect a database restored without its sidecar. If
 
 ## Phone features (additive v1 extension, host plugin 0.7.0)
 
-Host plugin 0.7.0 introduced these features and keeps protocol `/v1`; host plugin 0.9.0 keeps them. `GET /capabilities` adds `hostVersion` (`"0.9.0"` for the current host plugin; earlier versions identify themselves separately) and separate boolean feature flags in `capabilities`: `steer`, `queue`, `rename`, `models`, `questions`, `questionSkip`, `attachments`, `fileDownload`. Notification fields are described in [Background notifications](#background-notifications--phase-1-as-built). Older apps ignore them. Newer apps hide each feature whose flag is absent (or `false`); clients must not render fake controls for it.
+Host plugin 0.7.0 introduced these features and keeps protocol `/v1`; later host plugins keep them. `GET /capabilities` adds `hostVersion` (`"1.1.0"` for the current host plugin; earlier versions identify themselves separately) and separate boolean feature flags in `capabilities`: `steer`, `queue`, `rename`, `models`, `createModelSelection`, `statistics`, `questions`, `questionSkip`, `attachments`, `fileDownload`. Notification fields are described in [Background notifications](#background-notifications--phase-1-as-built). Older apps ignore them. Newer apps hide each feature whose flag is absent (or `false`); clients must not render fake controls for it.
 
 Every route requires the device bearer token. Mutations also require the execute grant for the session's workspace. JSON commands use the durable receipts described above: an exact replay of the same requestId with the same canonical payload returns the original receipt, also when replays arrive concurrently; a different payload returns 409, and uncertain delivery is never retried automatically.
 
@@ -188,7 +188,7 @@ Every route requires the device bearer token. Mutations also require the execute
 | `POST /sessions/{id}/messages` | `{requestId, text, delivery?:"queue"\|"steer", uploadIds?:string[]}` → CommandReceipt; empty `text` is allowed when there are attachments | `steer` for `delivery:"steer"`; `attachments` for `uploadIds` |
 | `POST /sessions/{id}/queue` | `{requestId, itemId, action:"steer"\|"remove"}` → CommandReceipt; acts on a pending queued message | `queue` |
 | `POST /sessions/{id}/title` | `{requestId, title}` → CommandReceipt; `title` is non-empty, ≤256 bytes UTF-8, no control characters | `rename` |
-| `GET /models` | `{items:[{provider, id, name, supportsImages:boolean\|null, reasoningEfforts?:[{id, name}]}], default?}` | `models` |
+| `GET /models` | `{items:[{provider, id, name, supportsImages:boolean\|null, reasoningEfforts?:[{id, name}], defaultEffort?:string}], default?}` | `models` |
 | `POST /sessions/{id}/model` | `{requestId, provider, model, reasoningEffort?}` → CommandReceipt | `models` |
 | `POST /sessions/{id}/answers` | Either `{requestId, callId, answer:{answers:[{id, selected:string[], custom?}]}}` or `{requestId, callId, skip:true}`, never both → CommandReceipt; an expired question returns 409 `question_expired` | `questions`; `questionSkip` for `skip:true` |
 | `POST /sessions/{id}/uploads` | Raw body with exact `Content-Length`, the file's MIME type and a URI-encoded `X-File-Name` header → 201 `{uploadId, expiresAt, attachment}` | `attachments` |
@@ -203,7 +203,8 @@ Snapshots (GET and SSE) additionally carry:
 - `resolvedQuestions: [{callId, outcome:"answered"|"skipped", answers:[{id, selected, custom?}]}]` — the last 20 settled question calls;
 - `model: {provider, id, reasoningEffort?} | null` — also on `session`; on `GET /sessions` list items only when already available;
 - `messages[].attachments`;
-- `messages[].delivery?: "queue"|"steer"`.
+- `messages[].delivery?: "queue"|"steer"`;
+- `statistics` — numeric readings of the chat, see [Chat statistics](#chat-statistics-host-plugin-110).
 
 `messages[].delivery` is correlated with the inbox splice target recorded in the DSH journal: a next-turn target means `queue`, a next-step target means `steer`. The field is absent when this cannot be proven within the bounded history; absence does not mean `queue`.
 
@@ -223,7 +224,26 @@ In snapshots (GET and SSE) a phone sees its own mobile requestId restored in `me
 
 ### Chat title and model
 
-A rename changes the chat title on the host. A model change applies when the next model request is built, which may be the next step of the running turn; the request already running is not switched. Snapshot `model` is the model for that next model request; `null` means the chat has no durable model selection or request history, and the host does not substitute a default. `supportsImages` is `true` or `false` when known and `null` otherwise; images can be sent only if the chat's model accepts them. `reasoningEfforts` is optional and lists the model's reasoning efforts; `default` is optional.
+A rename changes the chat title on the host. A model change applies when the next model request is built, which may be the next step of the running turn; the request already running is not switched. Snapshot `model` is the model for that next model request; `null` means the chat has no durable model selection or request history, and the host does not substitute a default. `supportsImages` is `true` or `false` when known and `null` otherwise; images can be sent only if the chat's model accepts them. `reasoningEfforts` is optional and lists the model's reasoning efforts; `defaultEffort` is the model's default effort id when known; `default` is optional.
+
+**Choosing a model also changes the default on the computer.** Every DSH version inspected for this release, from 0.2.2-rc.5 to 0.4.0-rc.1, implements `selectModel` so that it saves the choice as the DSH default for new chats, and none of them offers a session-only selection or a model field in its create request. This applies to `POST /sessions/{id}/model` and to `model` in `POST /sessions` alike. The app says so in the model picker and in the new-chat sheet; a client must not present the choice as limited to one chat.
+
+DSH 0.2.3-alpha.4 and later expose the model catalog through their `modelController` service; older versions expose it on `sessionController.modelCatalog`. The host accepts either source and advertises `models` only when the selected source and `selectModel` are both available.
+
+A new-chat create with `model` first validates the provider/model/effort pair against the live catalog, validates the agent preset, then creates the Session and calls DSH `selectModel` before returning the accepted receipt. The first prompt is only admitted by the app after that accepted create receipt. If the model selection fails after Session creation, the composite create is indeterminate (`uncertain`), never a clean rejection: a blank Session may already exist and the caller must inspect state rather than blindly retry. `createModelSelection` advertises this optional create field. Older hosts reject it and newer apps hide the model picker for a new chat without the flag.
+
+### Chat statistics (host plugin 1.1.0)
+
+With the `statistics` flag a snapshot may carry `statistics`, an object of four independent optional groups. The host copies only the listed numbers from DSH session projections; unknown keys, negative, fractional or non-finite counters and any text except the bounded model name are dropped. A group that fails validation is absent, the others stay. The field is absent when DSH reports nothing.
+
+| Group | Fields | Source |
+|---|---|---|
+| `sessionStats` | `turns, steps, llmMs, toolMs, ttftMs, ttftSteps, decodeMs, decodeTokens` | DSH `dsh-session-stats` |
+| `tokenUsage` | `uncachedInputTokens, cacheReadTokens, cacheWriteTokens, outputTokens` | DSH `dsh-token-meter` |
+| `contextPressure` | `pressureTokens?, projectedTokens?, contextWindow?` | DSH `dsh-token-meter` |
+| `sessionCost` | `usd, peakUsd, offPeakUsd, unpricedTokens, uncachedInputUsd?, cacheReadUsd?, cacheWriteUsd?, outputUsd?, model?, rates?:{cacheHit, cacheMiss, output: {peak, offPeak}}` | a pricing plugin only |
+
+No official DSH package provides `sessionCost`. Without such a plugin the group is absent and the app shows no money; it never estimates a price itself. The peak/off-peak mark in the app is not part of the protocol: the phone computes it from the public UTC schedule, and it does not know Chinese public holidays.
 
 ### Agent questions
 
