@@ -1,6 +1,6 @@
 # DSH Mobile Privacy Policy
 
-Last updated: December 12, 2026
+Last updated: December 29, 2026
 
 **DSH Mobile** is an independent open-source Android companion (GNU GPL v3.0) for your own local DeepSeek Harness (DSH) installation. The developer does not collect, store, sell or share user data.
 
@@ -26,7 +26,8 @@ DSH Mobile contains **no** ads, analytics SDKs, crash telemetry or Google Play S
 
 Tap "Forget connection" in Settings or uninstall the app to erase all local credentials, drafts and cached history.
 
-## 5. Contact
+## 5. Developer and Contact
 
+Developer: Individual Entrepreneur Pavel Alekseevich Logachev (TIN / INN 773129209311, OGRNIP 326774600863274)  
 Project repository: <https://github.com/pavel-logachev/dsh-mobile>  
 Privacy inquiries: `pavel@logachev.net`
