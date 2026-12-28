@@ -30,22 +30,38 @@ import dev.dshmobile.app.ui.settings.SettingsScreen
 import dev.dshmobile.app.ui.theme.LocalMotionEnabled
 import dev.dshmobile.app.ui.theme.Motion
 import androidx.compose.animation.*
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CancellationException
+
+/** Keeps the running demo across a rotation. A new start or another app language begins with fresh samples. */
+internal class OfflineDemoHolder : ViewModel() {
+    private val store = ViewModelStore()
+    private var language: String? = null
+    private var exit: () -> Unit = {}
+    fun model(app: android.app.Application, onExit: () -> Unit): MobileViewModel {
+        exit = onExit // The screen that receives the exit is replaced on every rotation.
+        val current = app.resources.configuration.locales[0]?.language.orEmpty()
+        if (language != current) { stop(); language = current }
+        return ViewModelProvider(store, viewModelFactory {
+            initializer { MobileViewModel(app) { scope -> OfflineDemoRepository(app, scope) { exit() } } }
+        })[MobileViewModel::class.java]
+    }
+    fun stop() { language = null; store.clear() }
+    override fun onCleared() = stop()
+}
 
 @Composable
 fun MobileApp(model: MobileViewModel) {
     var offlineDemo by rememberSaveable { mutableStateOf(false) }
     val app = LocalContext.current.applicationContext as? android.app.Application
-    val demoModel = remember(offlineDemo, app) {
-        if (offlineDemo && app != null) {
-            MobileViewModel(app) { scope ->
-                OfflineDemoRepository(app, scope) { offlineDemo = false }
-            }
-        } else null
-    }
-    DisposableEffect(demoModel) {
-        onDispose { demoModel?.let { /* OfflineDemoRepository has no background sockets */ } }
-    }
+    val demo: OfflineDemoHolder = viewModel()
+    val demoModel = if (offlineDemo && app != null) demo.model(app) { offlineDemo = false } else null
+    LaunchedEffect(offlineDemo) { if (!offlineDemo) demo.stop() }
     val activeModel = demoModel ?: model
     val state by activeModel.state.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
@@ -177,8 +193,11 @@ private fun PairedApp(
         }
     }
     if (newChat) NewChatSheet(state, preferredProject = project, task = model.newTaskText, onTask = model::editNewTask,
-        onDismiss = { newChat = false }, onCreate = { workspace, preset ->
-            newChat = false; beforeCreate = state.snapshot?.session?.id; creating = true; model.createSession(workspace, preset, model.newTaskText)
+        catalog = model.modelCatalog, modelsLoading = model.modelsLoading, modelsFailed = model.modelsFailed,
+        onLoadModels = model::loadModels, onRetryModels = model::loadModels,
+        onDismiss = { newChat = false }, onCreate = { workspace, preset, selection ->
+            newChat = false; beforeCreate = state.snapshot?.session?.id; creating = true
+            model.createSession(workspace, preset, model.newTaskText, selection)
         })
     if (connection) ConnectionDetails(state, onDismiss = { connection = false }, onRefresh = model::refresh)
 }

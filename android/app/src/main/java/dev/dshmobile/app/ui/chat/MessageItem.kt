@@ -1,7 +1,7 @@
 package dev.dshmobile.app.ui.chat
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -31,7 +32,7 @@ import dev.dshmobile.app.ui.theme.tabular
 
 @Composable
 internal fun MessageItem(message: ChatMessage, onCopy: (String) -> Unit, searchQuery: String = "", selectedMatch: SearchMatch? = null,
-    attachments: (@Composable () -> Unit)? = null) {
+    attachments: (@Composable () -> Unit)? = null, onOpenLink: ((String) -> Unit)? = null) {
     val user = message.role == "user"
     var menu by remember(message.id) { mutableStateOf(false) }
     var selecting by remember(message.id) { mutableStateOf(false) }
@@ -50,8 +51,13 @@ internal fun MessageItem(message: ChatMessage, onCopy: (String) -> Unit, searchQ
         }
     }
     Column(Modifier.fillMaxWidth().testTag("message:${message.id}")
-        .combinedClickable(onClick = {}, onLongClickLabel = menuLabel, onLongClick = { menu = true }, hapticFeedbackEnabled = false)
-        .semantics { customActions = messageActions.map { action -> CustomAccessibilityAction(labels.getValue(action)) { perform(action); true } } },
+        // Long press only: an ordinary tap must not ripple over the message or take the tap from a link inside it.
+        // The semantics action keeps the same menu reachable for TalkBack, and the message still reads as one item.
+        .pointerInput(message.id) { detectTapGestures(onLongPress = { menu = true }) }
+        .semantics(mergeDescendants = true) {
+            onLongClick(menuLabel) { menu = true; true }
+            customActions = messageActions.map { action -> CustomAccessibilityAction(labels.getValue(action)) { perform(action); true } }
+        },
         horizontalAlignment = if (user) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val content: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -59,7 +65,7 @@ internal fun MessageItem(message: ChatMessage, onCopy: (String) -> Unit, searchQ
                 if (message.text.isNotEmpty()) {
                     if (searchQuery.isNotBlank()) SearchableMessageText(message, searchQuery, selectedMatch)
                     else if (user) Text(message.text, style = MaterialTheme.typography.bodyLarge)
-                    else MarkdownContent(message.text, onCopy, selectable = false)
+                    else MarkdownContent(message.text, onCopy, selectable = false, onOpenLink = onOpenLink, onLinkLongPress = { menu = true })
                 }
             }
         }

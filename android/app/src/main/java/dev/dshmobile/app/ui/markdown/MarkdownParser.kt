@@ -240,6 +240,26 @@ internal fun parseMarkdown(text: String): MarkdownDocument {
     return MarkdownDocument(blocks, truncated || index < lines.size)
 }
 
+/**
+ * Index of the ")" that closes a link destination: `<...>` may hold spaces and parentheses, a plain address may hold
+ * balanced parentheses. -1 means neither form matched; the scan is bounded, so hostile input stays cheap.
+ */
+private fun destinationEnd(value: String, start: Int): Int {
+    val limit = minOf(value.length, start + 2_048)
+    if (start < limit && value[start] == '<') {
+        var close = start + 1
+        while (close < limit && value[close] != '>' && value[close] != '\n' && value[close] != '\r') close++
+        return if (close + 1 < limit && value[close] == '>' && value[close + 1] == ')') close + 1 else -1
+    }
+    var depth = 0
+    for (index in start until limit) when {
+        value[index] == '(' -> depth++
+        value[index] == ')' -> if (depth-- == 0) return index
+        value[index].isWhitespace() -> return -1
+    }
+    return -1
+}
+
 /** Fixed delimiter indexes are consumed monotonically, so each nesting level is O(n); depth is capped at five. */
 internal fun parseInline(text: String): List<InlineSpan> {
     fun parse(value: String, bold: Boolean, italic: Boolean, link: String?, depth: Int): List<InlineSpan> {
@@ -290,12 +310,22 @@ internal fun parseInline(text: String): List<InlineSpan> {
             if (char == '[' && link == null) {
                 val labelEnd = next("]", index + 1)
                 if (labelEnd > index && labelEnd + 1 < value.length && value[labelEnd + 1] == '(') {
-                    val urlEnd = next(")", labelEnd + 2)
-                    if (urlEnd >= labelEnd + 2) {
+                    val start = labelEnd + 2
+                    val urlEnd = destinationEnd(value, start).takeIf { it >= start } ?: next(")", start)
+                    if (urlEnd >= start) {
                         flush()
-                        output += parse(value.substring(index + 1, labelEnd), bold, italic, value.substring(labelEnd + 2, urlEnd), depth + 1)
+                        output += parse(value.substring(index + 1, labelEnd), bold, italic, value.substring(start, urlEnd).removeSurrounding("<", ">"), depth + 1)
                         index = urlEnd + 1; continue
                     }
+                }
+            }
+            if (char == 'h' && link == null) {
+                val end = bareUrlEnd(value, index)
+                if (end > index) {
+                    flush()
+                    val url = value.substring(index, end)
+                    output += InlineSpan(url, bold, italic, link = url)
+                    index = end; continue
                 }
             }
             plain.append(char); index++

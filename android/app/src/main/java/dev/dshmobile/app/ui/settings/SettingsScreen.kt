@@ -20,9 +20,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import dev.dshmobile.app.R
 import dev.dshmobile.app.model.*
 import dev.dshmobile.app.ui.MobileIcons
@@ -115,7 +117,6 @@ internal fun SettingsScreen(
                 Text(stringResource(R.string.mobile_voice_section_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
                 Text(stringResource(R.string.mobile_voice_section_body), style = MaterialTheme.typography.bodySmall, color = muted)
                 Text(stringResource(R.string.mobile_phone_limits), style = MaterialTheme.typography.bodySmall, color = muted)
-                Text(stringResource(R.string.mobile_version_label, dev.dshmobile.app.BuildConfig.VERSION_NAME), style = MaterialTheme.typography.labelSmall, color = muted)
                 if (onStartDemo != null && !state.demo) {
                     OutlinedButton(
                         onClick = onStartDemo,
@@ -127,6 +128,11 @@ internal fun SettingsScreen(
                         Text(stringResource(R.string.mobile_try_demo), style = MaterialTheme.typography.labelLarge)
                     }
                 }
+            }
+
+            Section(stringResource(R.string.mobile_about_section)) {
+                Text(stringResource(R.string.mobile_version_label, dev.dshmobile.app.BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyMedium, color = muted)
+                RateOnRuStore()
             }
 
             Section(null) {
@@ -151,6 +157,24 @@ internal fun SettingsScreen(
         confirmButton = { TextButton(onClick = { forget = false; model.forget() }, enabled = !state.busy, modifier = Modifier.testTag("forget_connection_confirm"),
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.mobile_forget_confirm)) } },
         dismissButton = { TextButton(onClick = { forget = false }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) { Text(stringResource(R.string.mobile_back)) } })
+}
+
+internal const val RUSTORE_PAGE = "https://www.rustore.ru/catalog/app/dev.dshmobile.app"
+
+/** A plain link to the store page: no prompt, no counter, no permission. The store app or a browser opens it. */
+@Composable
+private fun RateOnRuStore() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var failed by remember { mutableStateOf(false) }
+    SettingsLinkRow(stringResource(R.string.mobile_rate_rustore), {
+        failed = try {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, RUSTORE_PAGE.toUri()))
+            false
+        } catch (_: android.content.ActivityNotFoundException) { true }
+    }, Modifier.testTag("rate_rustore"))
+    if (failed) SelectionContainer { Text(stringResource(R.string.mobile_rate_rustore_failed, RUSTORE_PAGE), Modifier.testTag("rate_rustore_failed")
+        .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 /** Same single-choice list as Theme; no app dependencies in content. */

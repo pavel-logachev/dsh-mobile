@@ -23,6 +23,9 @@ interface MobileRepository {
     /** Leave local observation/loading only; never cancel desktop work. */
     suspend fun leaveSession() {}
     suspend fun createSession(workspaceId: String, presetId: String? = null, requestId: String = java.util.UUID.randomUUID().toString())
+    /** Optional initial model applies before the create receipt is accepted; old hosts ignore it only in fakes. */
+    suspend fun createSessionWithSelection(workspaceId: String, presetId: String?, requestId: String, selection: dev.dshmobile.app.model.ModelSelection?) =
+        createSession(workspaceId, presetId, requestId)
     suspend fun updateDraft(text: String)
     suspend fun sendMessage(text: String)
     /** Refused local tap/preparation only: no network dispatch has been admitted. */

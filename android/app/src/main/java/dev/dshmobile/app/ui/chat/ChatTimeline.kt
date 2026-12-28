@@ -99,6 +99,7 @@ internal fun ChatTimeline(snapshot: SessionSnapshot, pending: PendingCommand?, o
     questions: (@Composable () -> Unit)? = null,
     media: (@Composable (ChatMessage) -> Unit)? = null,
     questionTarget: String? = null,
+    onOpenLink: ((String) -> Unit)? = null,
     list: LazyListState = rememberLazyListState(),
     classify: suspend (List<ChatMessage>, List<ChatItem>) -> List<ChatItem> = { messages, previous ->
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { chatItems(messages, previous) }
@@ -205,7 +206,7 @@ internal fun ChatTimeline(snapshot: SessionSnapshot, pending: PendingCommand?, o
                     when (item) {
                         is ChatItem.Message -> MessageItem(item.message, onCopy, searchQuery,
                             selectedMatch?.takeIf { it.messageId == item.id },
-                            attachments = if (media != null && item.message.attachments.isNotEmpty()) ({ media(item.message) }) else null)
+                            attachments = if (media != null && item.message.attachments.isNotEmpty()) ({ media(item.message) }) else null, onOpenLink = onOpenLink)
                         is ChatItem.Activity -> AgentActivityGroup(item, onCopy)
                     }
                 }

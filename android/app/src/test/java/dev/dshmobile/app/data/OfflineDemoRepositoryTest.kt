@@ -26,6 +26,14 @@ class OfflineDemoRepositoryTest {
         assertEquals(ConnectionState.ONLINE, initial.connection)
         assertTrue(initial.workspaces.size >= 3)
         assertTrue(initial.sessions.size >= 4)
+        // Every sample chat shows plausible readings, and no invented cost.
+        for (chat in initial.sessions) {
+            repo.selectSession(chat.id)
+            val statistics = requireNotNull(repo.state.value.snapshot!!.statistics)
+            assertEquals(statistics, statistics.checked())
+            assertTrue(statistics.contextPressure!!.projectedTokens!! < statistics.contextPressure!!.contextWindow!!)
+            assertEquals(null, statistics.sessionCost)
+        }
 
         // Open question chat and submit an answer.
         repo.selectSession("demo-chat-question")

@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -53,23 +54,17 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
     val haptic = rememberActionHaptic()
     val refreshChat = { model.manualReconnect(requestedSession) }
     val onCopy: (String) -> Unit = { text -> scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("DSH", text))); haptic(); snackbars.showSnackbar(copied) } }
+    val links = LocalUriHandler.current
+    val linkFailed = stringResource(R.string.mobile_link_open_failed)
+    // No browser or mail app, or a blocked one, is an ordinary phone state and must not crash the chat.
+    val onOpenLink: (String) -> Unit = { url -> try { links.openUri(url) } catch (_: RuntimeException) { scope.launch { snackbars.showSnackbar(linkFailed) } } }
     var cancel by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf(false) }
+    var statsOpen by androidx.compose.runtime.saveable.rememberSaveable(requestedSession) { mutableStateOf(false) }
     var imagesNeeded by remember { mutableStateOf(false) }
     var viewer by remember(requestedSession) { mutableStateOf<Pair<List<AttachmentRef>, Int>?>(null) }
     val imageCache = remember(model, requestedSession) { ImageMemoryCache { id -> model.loadImage(requireNotNull(requestedSession ?: state.snapshot?.session?.id), id) } }
-    val questionHistory = remember(requestedSession) { mutableStateMapOf<String, PendingQuestion>() }
-    LaunchedEffect(state.snapshot?.pendingQuestions, state.answerDrafts, requestedSession) {
-        val active = state.snapshot?.pendingQuestions.orEmpty()
-        active.forEach { questionHistory[it.callId] = it }
-        val sessionId = state.snapshot?.session?.id
-        val prefix = sessionId?.let { "${it.length}:$it" }
-        val draftIds = if (prefix == null) emptySet() else state.answerDrafts.keys
-            .filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet()
-        val retained = retainedQuestionIds(active.map { it.callId }.toSet(), draftIds, questionHistory.keys.toList())
-        questionHistory.keys.retainAll(retained)
-    }
     val openModels = { imagesNeeded = false; models = true; model.loadModels() }
     var searching by androidx.compose.runtime.saveable.rememberSaveable(requestedSession) { mutableStateOf(false) }
     var query by androidx.compose.runtime.saveable.rememberSaveable(requestedSession) { mutableStateOf("") }
@@ -81,7 +76,13 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
     val currentModel = snapshot?.model?.selection()
     LaunchedEffect(snapshot?.session?.id, currentModel) { if (currentModel != null && state.capabilities?.models == true && model.modelCatalog == null) model.loadModels() }
     val modelName = currentModel?.let { selected -> model.modelCatalog?.items?.find { it.provider == selected.provider && it.id == selected.model }?.name ?: selected.model }
+    val modelLabel = currentEffortName(currentModel, model.modelCatalog)?.takeIf { it.isNotBlank() }?.let { effort ->
+        modelName?.let { stringResource(R.string.mobile_model_with_effort, it, effort) }
+    } ?: modelName
     val header = snapshot?.session ?: state.sessions.firstOrNull { it.id == requestedSession }
+    val canShowStats = state.capabilities?.statistics == true
+    val statsSummary = statsMenuSummary(snapshot?.statistics, statsText())
+    val peakNow = if (canShowStats && usesDeepSeekTariff(currentModel)) rememberIsPeakNow() else null
     val motion = motionEnabled
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
     // Reserve conversation space before measuring the non-weighted Scaffold bottom bar. In a
@@ -104,7 +105,8 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                 Text(header?.title?.ifBlank { stringResource(R.string.mobile_untitled) } ?: stringResource(R.string.mobile_chats),
                     Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                 val connectionDescription = connectionLabel(state.connection)
-                Row(Modifier.testTag("connection_state").semantics(mergeDescendants = true) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.weight(1f, fill = false).testTag("connection_state").semantics(mergeDescendants = true) {
                     stateDescription = connectionDescription
                     liveRegion = LiveRegionMode.Polite
                 }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -115,6 +117,8 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                     }
                     Text(header?.let { workspaceName(state, it.workspaceId) } ?: state.hostName, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (canShowStats) peakNow?.let { HeaderTariff(it, Modifier.testTag("chat_tariff")) }
                 }
             }
         }, actions = {
@@ -128,9 +132,16 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                         enabled = PhoneRules.canMutate(state) && !model.interactionBlocked, modifier = Modifier.testTag("chat_rename"), onClick = { more = false; rename = true })
                     if (state.capabilities?.models == true) DropdownMenuItem(text = { Column {
                         Text(stringResource(R.string.mobile_chat_model))
-                        Text(modelName ?: stringResource(R.string.mobile_model_unknown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(modelLabel ?: stringResource(R.string.mobile_model_unknown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } }, leadingIcon = { Icon(MobileIcons.Model, null) }, enabled = PhoneRules.canMutate(state) && !model.interactionBlocked,
                         modifier = Modifier.testTag("chat_model"), onClick = { more = false; openModels() })
+                    if (canShowStats && snapshot != null) DropdownMenuItem(text = {
+                        Column {
+                            Text(stringResource(R.string.mobile_stats_title))
+                            statsSummary?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            peakNow?.let { PeakStatusLabel(it) }
+                        }
+                    }, leadingIcon = { Icon(MobileIcons.Stats, null) }, modifier = Modifier.testTag("chat_stats"), onClick = { more = false; statsOpen = true })
                     DropdownMenuItem(text = { Text(stringResource(R.string.mobile_search_history)) }, leadingIcon = { Icon(MobileIcons.Search, null, Modifier.size(IconSize.Row)) },
                         enabled = snapshot != null, modifier = Modifier.testTag("search_history"),
                         onClick = { more = false; searching = !searching; if (!searching) query = "" })
@@ -179,9 +190,11 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                 if (it.activity == "waiting" && !(state.capabilities?.questions == true && it.pendingQuestions.isNotEmpty())) Notice(stringResource(R.string.mobile_desktop_notice))
                 else if (it.notice != null) Notice(stringResource(R.string.mobile_partial_information))
                 if (it.activity !in listOf("idle", "running", "waiting")) Notice(stringResource(R.string.mobile_unknown_activity))
-                key(it.session.id) { ChatTimeline(it, state.pending, onCopy, Modifier.weight(1f), searchQuery = query, selectedMatch = selectedMatch, questionTarget = model.notificationQuestion,
-                    questions = if (state.capabilities?.questions == true && (questionHistory.isNotEmpty() || it.resolvedQuestions.orEmpty().isNotEmpty())) ({
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { questionHistory.values.forEach { question ->
+                // Only questions seen pending in this process: an old answer without its question says nothing.
+                val questionHistory = model.seenQuestions.of(it.session.id)
+                key(it.session.id) { ChatTimeline(it, state.pending, onCopy, Modifier.weight(1f), searchQuery = query, selectedMatch = selectedMatch, questionTarget = model.notificationQuestion, onOpenLink = onOpenLink,
+                    questions = if (state.capabilities?.questions == true && questionHistory.isNotEmpty()) ({
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { questionHistory.forEach { question -> key(question.callId) {
                             val resolved = it.resolvedQuestions.orEmpty().find { r -> r.callId == question.callId }
                             QuestionBlock(question, state.answerDrafts[questionDraftKey(it.session.id, question.callId)], !executable(state), state.connection == ConnectionState.ONLINE && !state.snapshotStale,
                                 model.phoneAction == "answer:${question.callId}", model.phoneError != null && model.phoneErrorAction == "answer:${question.callId}",
@@ -189,11 +202,7 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
                                 answered = resolved?.takeIf { r -> r.outcome == "answered" }?.let { r -> QuestionAnswer(r.answers) } ?: model.answeredQuestions[questionDraftKey(it.session.id, question.callId)].takeIf { _ -> it.resolvedQuestions == null },
                                 skipped = resolved?.outcome == "skipped", skipSupported = state.capabilities?.questionSkip == true,
                                 onSkip = { model.skipQuestion(question.callId) }, focusTarget = model.notificationQuestion == question.callId, onChange = { answer -> model.saveAnswer(it.session.id, question.callId, answer) }, onSubmit = { answer -> model.answer(question.callId, answer) })
-                        }
-                        it.resolvedQuestions.orEmpty().filter { r -> r.callId !in questionHistory }.forEach { resolved ->
-                            Text(if (resolved.outcome == "skipped") stringResource(R.string.mobile_question_skipped) else stringResource(R.string.mobile_question_answer, resolved.answers.flatMap { a -> a.selected + listOfNotNull(a.custom) }.joinToString(", ")),
-                                Modifier.testTag("question_record_${resolved.callId}"), style = MaterialTheme.typography.bodyMedium)
-                        } }
+                        } } }
                     }) else null,
                     media = if (state.capabilities?.attachments == true) ({ message -> MediaAttachments(message, imageCache, onFile = if (state.capabilities?.fileDownload == true && state.connection == ConnectionState.ONLINE) ({ file ->
                         scope.launch {
@@ -220,6 +229,7 @@ internal fun ChatScreen(state: MobileState, model: MobileViewModel, requestedSes
         val timestamp = snapshot?.messages?.firstOrNull { message -> message.attachments.any { a -> a.id == refs.firstOrNull()?.id } }?.createdAt
         ChatViewerOverlay(refs, index, imageCache, timestamp) { viewer = null }
     }
+    if (statsOpen && canShowStats && snapshot != null) ChatStatsOverlay(snapshot.statistics, peakNow) { statsOpen = false }
     if (rename && header != null) RenameDialog(header.title, model.phoneAction == "rename", model.phoneError != null && model.phoneErrorAction == "rename", { rename = false }) { title -> model.rename(title) { rename = false } }
     if (models) ModelSheet(model.modelCatalog, currentModel, model.modelsLoading, model.modelsFailed, model.phoneAction == "model", imagesNeeded,
         model::loadModels, { models = false }) { selection -> model.selectModel(selection) { models = false } }

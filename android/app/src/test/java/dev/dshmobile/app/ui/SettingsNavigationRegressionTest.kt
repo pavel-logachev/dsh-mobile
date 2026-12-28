@@ -1,6 +1,7 @@
 package dev.dshmobile.app.ui
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -22,8 +23,8 @@ import org.robolectric.annotation.*
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class SettingsNavigationRegressionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private class Repo : MobileRepository {
-        override val state = MutableStateFlow(MobileState(paired = true, connection = ConnectionState.ONLINE))
+    private class Repo(paired: Boolean = true) : MobileRepository {
+        override val state = MutableStateFlow(MobileState(paired = paired, connection = ConnectionState.ONLINE))
         override val acceptedCreate = MutableStateFlow<CreateAcceptance?>(null)
         override suspend fun restore() {}
         override suspend fun refresh() {}
@@ -57,6 +58,33 @@ class SettingsNavigationRegressionTest {
         compose.onNodeWithTag("settings_screen").assertDoesNotExist()
         compose.onNodeWithTag("settings").assertIsDisplayed()
         capture("settings-after-back.png")
+    }
+    @Test fun `demo keeps its answer after Activity recreation and still exits`() {
+        val vm = MobileViewModel(RuntimeEnvironment.getApplication()) { Repo(paired = false) }
+        val content: @androidx.compose.runtime.Composable () -> Unit = { MaterialTheme { MobileApp(vm) } }
+        fun openQuestionChat() {
+            compose.onNodeWithTag("pairing_demo").performScrollTo().performClick()
+            compose.onNodeWithTag("session_demo-chat-question").performClick()
+        }
+        try {
+            compose.setContent(content)
+            openQuestionChat()
+            compose.onNodeWithTag("question_skip").performScrollTo().performClick()
+            compose.onNodeWithTag("question_skip").assertDoesNotExist()
+            val before = compose.activity
+            compose.activityRule.scenario.recreate()
+            compose.activityRule.scenario.onActivity { it.setContent(content = content) }
+            compose.waitForIdle()
+            assertNotSame("The Activity must really be a new one", before, compose.activity)
+            compose.onNodeWithTag("chat_screen").assertIsDisplayed()
+            compose.onNodeWithTag("question_skip").assertDoesNotExist()
+
+            compose.onNodeWithTag("chat_drawer").performClick()
+            compose.onNodeWithTag("settings").performClick()
+            compose.onNodeWithTag("exit_demo").performScrollTo().performClick()
+            openQuestionChat()
+            compose.onNodeWithTag("question_skip").assertExists("A new demo starts with fresh samples")
+        } finally { androidx.lifecycle.ViewModelStore().apply { put("vm", vm); clear() } }
     }
     @Test fun `repeated settings intent preserves return route for system back`() = withApp { vm ->
         compose.onNodeWithTag("settings").performClick()

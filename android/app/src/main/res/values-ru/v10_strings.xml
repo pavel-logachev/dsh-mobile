@@ -27,4 +27,7 @@
     <string name="mobile_voice_section_title">Локальный голосовой ввод</string>
     <string name="mobile_voice_section_body">Встроенная модель Telegram tinyasr (en-ru-uk, GPL-3.0). Распознавание идет на процессоре телефона без интернета и облака.</string>
     <string name="mobile_version_label">Версия %1$s</string>
+    <string name="mobile_about_section">О приложении</string>
+    <string name="mobile_rate_rustore">Оценить в RuStore</string>
+    <string name="mobile_rate_rustore_failed">Не удалось открыть RuStore. Страница приложения: %1$s</string>
 </resources>

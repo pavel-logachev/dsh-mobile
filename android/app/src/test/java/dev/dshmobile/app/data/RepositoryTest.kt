@@ -1,6 +1,7 @@
 package dev.dshmobile.app.data
 
 import dev.dshmobile.app.model.ConnectionState
+import dev.dshmobile.app.model.ModelSelection
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,8 +15,11 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
@@ -1504,6 +1508,30 @@ class RepositoryTest {
             repo.refresh()
             assertEquals("unknown", repo.state.value.snapshot!!.activity)
             assertFalse(repo.state.value.snapshot!!.session.canExecute)
+        }
+    }
+    @Test fun `new chat sends its optional model selection and refuses it on an old host`() = runBlocking {
+        withRepository { repo, _, fixture, _ ->
+            fixture.capabilities = fixture.capabilities.replace("\"sessions\":true", "\"sessions\":true,\"models\":true,\"createModelSelection\":true")
+            repo.refresh()
+            val requestId = java.util.UUID.randomUUID().toString()
+            fixture.create = { request ->
+                json("""{"requestId":"${requestId(request)}","status":"accepted","result":{"sessionId":"other"},"updatedAt":30}""", 201)
+            }
+            repo.createSessionWithSelection("workspace", null, requestId, ModelSelection("provider", "model", "high"))
+            val sent = fixture.mutations.single().body.clone().readUtf8()
+            val model = Json.parseToJsonElement(sent).jsonObject["model"]!!.jsonObject
+            assertEquals("provider", model["provider"]!!.jsonPrimitive.content)
+            assertEquals("model", model["model"]!!.jsonPrimitive.content)
+            assertEquals("high", model["reasoningEffort"]!!.jsonPrimitive.content)
+            assertEquals(1, fixture.mutations.size)
+        }
+    }
+    @Test fun `new chat refuses an initial model selection when the host lacks the capability`() = runBlocking {
+        withRepository { repo, _, fixture, _ ->
+            repo.createSessionWithSelection("workspace", null, java.util.UUID.randomUUID().toString(), ModelSelection("provider", "model", "high"))
+            assertEquals("unsupported", repo.state.value.error)
+            assertTrue(fixture.mutations.isEmpty())
         }
     }
     @Test fun `accepted create stays resolved if followup index response is lost`() = runBlocking {

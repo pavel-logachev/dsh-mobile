@@ -266,7 +266,7 @@ internal class HostApi(val endpoint: HostEndpoint, private val token: String? = 
         val builder: Request.Builder
         val body: String
         when (value.kind) {
-            "create" -> { builder = request("sessions"); body = mobileJson.encodeToString(CreateBody(value.requestId, requireNotNull(value.workspaceId), value.presetId)) }
+            "create" -> { builder = request("sessions"); body = mobileJson.encodeToString(CreateBody(value.requestId, requireNotNull(value.workspaceId), value.presetId, value.selection)) }
             "send" -> { builder = request("sessions", requireNotNull(value.sessionId), "messages"); body = mobileJson.encodeToString(MessageBody(value.requestId, requireNotNull(value.text), value.delivery, value.uploadIds)) }
             "cancel" -> { builder = request("sessions", requireNotNull(value.sessionId), "cancellations"); body = mobileJson.encodeToString(CancelBody(value.requestId, requireNotNull(value.expectedCursor))) }
             "queue" -> { builder = request("sessions", requireNotNull(value.sessionId), "queue"); body = mobileJson.encodeToString(QueueBody(value.requestId, requireNotNull(value.itemId), requireNotNull(value.action))) }
@@ -294,7 +294,12 @@ internal class HostApi(val endpoint: HostEndpoint, private val token: String? = 
         val result = execute(request("models").build(), SNAPSHOT_LIMIT)
         return withContext(Dispatchers.Default) {
             decodeWire<dev.dshmobile.app.model.ModelCatalog>(result.checked()).also { catalog ->
-                if (catalog.items.size > 1000 || catalog.items.any { !validId(it.provider) || !validId(it.id) || it.name.length > 1024 }) throw MobileFailure("invalid_response")
+                if (catalog.items.size > 1000 || catalog.items.any { item ->
+                        !validId(item.provider) || !validId(item.id) || item.name.length > 1024 ||
+                            item.reasoningEfforts.size > 100 || item.reasoningEfforts.any { !validId(it.id) || it.name.length > 1024 } ||
+                            item.reasoningEfforts.map { it.id }.distinct().size != item.reasoningEfforts.size ||
+                            (item.defaultEffort != null && item.reasoningEfforts.none { it.id == item.defaultEffort })
+                    }) throw MobileFailure("invalid_response")
             }
         }
     }

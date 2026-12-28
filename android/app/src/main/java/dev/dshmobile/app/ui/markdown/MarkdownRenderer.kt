@@ -11,12 +11,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.*
 import dev.dshmobile.app.ui.theme.MonoFamily
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -30,7 +33,8 @@ import kotlinx.coroutines.withContext
 private const val SYNC_PARSE_LIMIT = 8_192
 
 @Composable
-internal fun MarkdownContent(text: String, onCopy: (String) -> Unit, modifier: Modifier = Modifier, selectable: Boolean = true) {
+internal fun MarkdownContent(text: String, onCopy: (String) -> Unit, modifier: Modifier = Modifier, selectable: Boolean = true,
+    onOpenLink: ((String) -> Unit)? = null, onLinkLongPress: () -> Unit = {}) {
     // Short messages parse synchronously (the parser is linear), so the first frame is never empty.
     // Long messages show the last completed result, or plain selectable text on first composition,
     // while a background parse runs; streaming updates cancel obsolete background parses.
@@ -49,25 +53,25 @@ internal fun MarkdownContent(text: String, onCopy: (String) -> Unit, modifier: M
         document.blocks.forEach { block ->
             when (block) {
                 is MarkdownBlock.Heading -> OptionalSelection(selectable) {
-                    Text(inlineText(block.text), modifier = Modifier.padding(top = 8.dp).semantics { heading() }, style = when (block.level) {
+                    InlineText(block.text, onOpenLink, onLinkLongPress, modifier = Modifier.padding(top = 8.dp).semantics { heading() }, style = when (block.level) {
                         1 -> MaterialTheme.typography.headlineSmall
                         2 -> MaterialTheme.typography.titleLarge
                         else -> MaterialTheme.typography.titleMedium
                     })
                 }
-                is MarkdownBlock.Paragraph -> OptionalSelection(selectable) { Text(inlineText(block.text), style = MaterialTheme.typography.bodyLarge) }
+                is MarkdownBlock.Paragraph -> OptionalSelection(selectable) { InlineText(block.text, onOpenLink, onLinkLongPress, style = MaterialTheme.typography.bodyLarge) }
                 is MarkdownBlock.ListEntry -> Row(Modifier.padding(start = if (block.depth == 1) 20.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(block.marker, Modifier.widthIn(min = 16.dp), style = MaterialTheme.typography.bodyLarge)
-                    OptionalSelection(selectable, Modifier.weight(1f)) { Text(inlineText(block.text), style = MaterialTheme.typography.bodyLarge) }
+                    OptionalSelection(selectable, Modifier.weight(1f)) { InlineText(block.text, onOpenLink, onLinkLongPress, style = MaterialTheme.typography.bodyLarge) }
                 }
                 is MarkdownBlock.Quote -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.width(2.5.dp).fillMaxHeight().clip(CircleShape).background(MaterialTheme.colorScheme.outline))
-                    OptionalSelection(selectable, Modifier.weight(1f).padding(vertical = 2.dp)) { Text(inlineText(block.text), style = MaterialTheme.typography.bodyLarge,
+                    OptionalSelection(selectable, Modifier.weight(1f).padding(vertical = 2.dp)) { InlineText(block.text, onOpenLink, onLinkLongPress, style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = FontStyle.Italic) }
                 }
                 MarkdownBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 is MarkdownBlock.Code -> CodeBlock(block, onCopy, selectable)
-                is MarkdownBlock.Table -> MarkdownTable(block, selectable)
+                is MarkdownBlock.Table -> MarkdownTable(block, selectable, onOpenLink, onLinkLongPress)
             }
         }
         if (document.truncated) Text(stringResource(R.string.mobile_markdown_limit), style = MaterialTheme.typography.bodySmall,
@@ -75,22 +79,38 @@ internal fun MarkdownContent(text: String, onCopy: (String) -> Unit, modifier: M
     }
 }
 
+/** Compose reacts anywhere in the rectangle around a wrapped link, so a tap must also land on the link itself. */
 @Composable
-private fun inlineText(text: String): AnnotatedString {
+private fun InlineText(text: String, onOpenLink: ((String) -> Unit)?, onLinkLongPress: () -> Unit, modifier: Modifier = Modifier, style: TextStyle,
+    color: Color = Color.Unspecified, fontStyle: FontStyle? = null, fontFamily: FontFamily? = null, fontWeight: FontWeight? = null) {
+    val touch = remember { LinkTouch() }
+    val longPress by rememberUpdatedState(onLinkLongPress)
+    val content = inlineText(text, touch, onOpenLink)
+    Text(content, if (content.hasLinkAnnotations(0, content.length)) modifier.pointerInput(touch) { touch.track(this) { longPress() } } else modifier,
+        style = style, color = color, fontStyle = fontStyle, fontFamily = fontFamily, fontWeight = fontWeight, onTextLayout = { touch.layout = it })
+}
+
+/** Only [externalLink] destinations are underlined and tappable; any other link reads as its label. */
+@Composable
+private fun inlineText(text: String, touch: LinkTouch, onOpenLink: ((String) -> Unit)?): AnnotatedString {
     val spans = remember(text) { parseInline(text) }
     val colors = MaterialTheme.colorScheme
+    val open by rememberUpdatedState(onOpenLink)
     return remember(spans, colors) {
         buildAnnotatedString {
             spans.forEach { span ->
-                withStyle(SpanStyle(
+                val url = span.link?.let(::externalLink)
+                val style = SpanStyle(
                     fontWeight = if (span.bold) FontWeight.Bold else null,
                     fontStyle = if (span.italic) FontStyle.Italic else null,
                     fontFamily = if (span.code) MonoFamily else null,
-                    background = if (span.code) colors.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Unspecified,
-                    color = when { span.link != null -> colors.onSurface; span.code -> colors.onSurface; else -> androidx.compose.ui.graphics.Color.Unspecified },
-                    textDecoration = if (span.link != null) TextDecoration.Underline else null)) {
-                    // A URL annotation is intentionally absent: links are styled, selectable, never opened.
-                    append(span.text)
+                    background = if (span.code) colors.surfaceContainerHigh else Color.Unspecified,
+                    color = if (url != null || span.code) colors.onSurface else Color.Unspecified,
+                    textDecoration = if (url != null) TextDecoration.Underline else null)
+                if (url == null) withStyle(style) { append(span.text) }
+                else {
+                    val start = length; val end = start + span.text.length
+                    withLink(LinkAnnotation.Clickable(url, TextLinkStyles(style)) { if (touch.isOn(start, end)) open?.invoke(url) }) { append(span.text) }
                 }
             }
         }
@@ -123,7 +143,7 @@ private fun CodeBlock(block: MarkdownBlock.Code, onCopy: (String) -> Unit, selec
 }
 
 @Composable
-private fun MarkdownTable(block: MarkdownBlock.Table, selectable: Boolean) {
+private fun MarkdownTable(block: MarkdownBlock.Table, selectable: Boolean, onOpenLink: ((String) -> Unit)?, onLinkLongPress: () -> Unit) {
     val widths = remember(block) { block.header.indices.map { column ->
         val chars = (listOf(block.header) + block.rows).maxOf { it.getOrNull(column).orEmpty().length }
         (chars.coerceIn(10, 32) * 8 + 24).dp
@@ -135,7 +155,7 @@ private fun MarkdownTable(block: MarkdownBlock.Table, selectable: Boolean) {
                 (listOf(block.header) + block.rows).forEachIndexed { rowIndex, row ->
                     Row(Modifier.background(if (rowIndex == 0) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer)) {
                         row.forEachIndexed { column, cell ->
-                            Text(cell, Modifier.width(widths[column]).padding(12.dp), style = MaterialTheme.typography.bodyMedium, fontFamily = MonoFamily,
+                            InlineText(cell, onOpenLink, onLinkLongPress, Modifier.width(widths[column]).padding(12.dp), style = MaterialTheme.typography.bodyMedium, fontFamily = MonoFamily,
                                 fontWeight = if (rowIndex == 0) FontWeight.Medium else FontWeight.Normal)
                         }
                     }

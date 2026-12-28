@@ -40,6 +40,7 @@ data class SessionSnapshot(
     val model: SessionModel? = null,
     val resolvedQuestions: List<ResolvedQuestion>? = null,
     @Serializable(with = RunningSubagentsSerializer::class) val runningSubagents: Int = 0,
+    val statistics: SessionStatistics? = null,
 )
 @Serializable
 data class ActivityDetail(val turnStartedAt: Long? = null, val tool: String? = null)
@@ -58,6 +59,8 @@ data class MobileCapabilities(
     val promptOutcomes: Boolean = false,
     val questionSkip: Boolean = false, val fileDownload: Boolean = false,
     val steer: Boolean = false, val queue: Boolean = false, val rename: Boolean = false, val models: Boolean = false,
+    val createModelSelection: Boolean = false,
+    val statistics: Boolean = false,
 )
 
 data class MobileState(

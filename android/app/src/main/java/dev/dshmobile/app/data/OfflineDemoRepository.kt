@@ -60,6 +60,7 @@ internal class OfflineDemoRepository(
         queue = true,
         rename = true,
         models = true,
+        statistics = true,
     )
 
     private val snapshots = mutableMapOf<String, SessionSnapshot>()
@@ -78,6 +79,14 @@ internal class OfflineDemoRepository(
         state = _state.asStateFlow()
     }
 
+    /** Sample readings of the kinds an official DSH reports; cost needs a pricing plugin, so the demo shows none. */
+    private fun demoStatistics(turns: Int, steps: Int, context: Long) = SessionStatistics(
+        sessionStats = SessionStatsProjection(turns, steps, llmMs = steps * 9_400.0, toolMs = steps * 3_100.0,
+            ttftMs = steps * 1_300.0, ttftSteps = steps, decodeMs = steps * 7_800.0, decodeTokens = steps * 420L),
+        tokenUsage = TokenUsageProjection(uncachedInputTokens = context, cacheReadTokens = context * (steps - 1) * 3 / 5, cacheWriteTokens = 0, outputTokens = steps * 420L),
+        contextPressure = ContextPressureProjection(pressureTokens = context, projectedTokens = context, contextWindow = 128_000),
+    )
+
     private fun seedDemoChats() {
         val defaultModel = SessionModel("deepseek", "deepseek-reasoner")
         val s1 = SessionSummary(
@@ -92,6 +101,7 @@ internal class OfflineDemoRepository(
         )
         snapshots[s1.id] = SessionSnapshot(
             session = s1,
+            statistics = demoStatistics(1, 6, 21_480),
             messages = listOf(
                 ChatMessage("m1", "user", if (russian) "Проверь, какие библиотеки дат используются в проекте, и предложи оставить одну." else "Check which date libraries are used across the repo and suggest consolidating to one.", now - 5 * 60_000L),
                 ChatMessage("m2", "assistant", if (russian) "Нашел обе: **date-fns** используется в 14 модулях, **Day.js** – в 3. Прежде чем удалять одну из них, уточню у вас." else "Found both: **date-fns** is used in 14 modules and **Day.js** in 3. Before removing one, please confirm your preference.", now - 3 * 60_000L),
@@ -133,6 +143,7 @@ internal class OfflineDemoRepository(
         )
         snapshots[s2.id] = SessionSnapshot(
             session = s2,
+            statistics = demoStatistics(1, 14, 48_730),
             messages = listOf(
                 ChatMessage("m21", "user", if (russian) "Покажи пример нового обработчика реконнекта и diff исправления." else "Show the reconnect handler fix and a clean diff.", now - 16 * 60_000L),
                 ChatMessage(
@@ -160,7 +171,9 @@ internal class WatchdogScheduler(private val intervalMs: Long = 100L) {
 | Проверка | Статус |
 | --- | --- |
 | Unit tests | PASS |
-| Lint release | OK |"""
+| Lint release | OK |
+
+Подробнее о режиме сна: [документация Android](https://developer.android.com/training/monitoring-device-state/doze-standby)."""
                     } else {
                         """Replaced `scheduleAtFixedRate` with `scheduleWithFixedDelay` so waking from Doze never triggers a tick storm.
 
@@ -183,7 +196,9 @@ internal class WatchdogScheduler(private val intervalMs: Long = 100L) {
 | Check | Result |
 | --- | --- |
 | Unit tests | PASS |
-| Lint release | OK |"""
+| Lint release | OK |
+
+More about Doze: [Android documentation](https://developer.android.com/training/monitoring-device-state/doze-standby)."""
                     },
                     createdAt = now - 14 * 60_000L,
                 ),
@@ -206,6 +221,7 @@ internal class WatchdogScheduler(private val intervalMs: Long = 100L) {
         )
         snapshots[s3.id] = SessionSnapshot(
             session = s3,
+            statistics = demoStatistics(1, 9, 33_150),
             messages = listOf(
                 ChatMessage("m31", "user", if (russian) "Ускорь сборку Gradle в CI и проверь кэш зависимостей." else "Speed up Gradle CI builds and audit dependency caching.", now - 4 * 60_000L),
                 ChatMessage("m32", "assistant", if (russian) "Проверяю текущие шаги workflow и ключи кэша `gradle/actions/setup-gradle`." else "Inspecting the current workflow steps and `gradle/actions/setup-gradle` cache keys.", now - 60_000L),
@@ -232,6 +248,7 @@ internal class WatchdogScheduler(private val intervalMs: Long = 100L) {
         )
         snapshots[s4.id] = SessionSnapshot(
             session = s4,
+            statistics = demoStatistics(1, 11, 37_900),
             messages = listOf(
                 ChatMessage("m41", "user", if (russian) "Настрой rate-limit 20 req/min на /auth/login." else "Configure a 20 req/min rate limit on /auth/login.", now - 26 * 3600_000L - 60_000L),
                 ChatMessage("m42", "assistant", if (russian) "Готово. Добавил sliding-window лимитер (20 запросов/мин на IP) и покрыл тестами 429 + `Retry-After`." else "Done. Added a sliding-window limiter (20 req/min per IP) with unit tests covering 429 and `Retry-After`.", now - 26 * 3600_000L),

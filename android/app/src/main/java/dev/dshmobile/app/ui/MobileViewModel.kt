@@ -37,6 +37,7 @@ class MobileViewModel @JvmOverloads constructor(application: Application,
     var phoneError by mutableStateOf<String?>(null); private set
     var phoneErrorAction by mutableStateOf<String?>(null); private set
     var answeredQuestions by mutableStateOf<Map<String, dev.dshmobile.app.model.QuestionAnswer>>(emptyMap()); private set
+    internal val seenQuestions = dev.dshmobile.app.ui.chat.SeenQuestions()
     fun loadModels() {
         if (modelsLoading) return
         modelsLoading = true; modelsFailed = false
@@ -118,6 +119,7 @@ class MobileViewModel @JvmOverloads constructor(application: Application,
                     awaitingTaskIn = null
                     if (it.error == "command_rejected") taskNotSent = taskNotSent + (created to task)
                 } }
+                it.snapshot?.let { snapshot -> seenQuestions.observe(snapshot, it.answerDrafts.keys) }
                 val sessionId = it.snapshot?.session?.id
                 if (sessionId != answerSessionId) { answeredQuestions = emptyMap(); answerSessionId = sessionId }
                 if (sessionId != editorSessionId || it.pending != null || pendingDraftWrites == 0) {
@@ -203,7 +205,8 @@ class MobileViewModel @JvmOverloads constructor(application: Application,
     fun editNewTask(text: String) { if (text != newTaskText) firstTaskContinuation = null; newTaskText = text }
 
     /** Only the checked receipt identity can authorize this continuation, never a changed snapshot. */
-    fun createSession(workspaceId: String, presetId: String?, task: String = "") {
+    fun createSession(workspaceId: String, presetId: String?, task: String = "",
+        selection: dev.dshmobile.app.model.ModelSelection? = null) {
         if (interactionBlocked || state.value.busy || state.value.pending != null) return
         val requestId = java.util.UUID.randomUUID().toString()
         firstTaskContinuation = task.takeIf { it.isNotBlank() }?.let { FirstTaskContinuation(requestId, it) }
@@ -211,7 +214,7 @@ class MobileViewModel @JvmOverloads constructor(application: Application,
         viewModelScope.launch {
             try {
                 editorActions.withLock {
-                    repository.createSession(workspaceId, presetId, requestId)
+                    repository.createSessionWithSelection(workspaceId, presetId, requestId, selection)
                     if (state.value.pending == null && repository.acceptedCreate.value?.requestId != requestId) firstTaskContinuation = null
                 }
             } finally { interactionBlocked = false }
@@ -312,6 +315,7 @@ class MobileViewModel @JvmOverloads constructor(application: Application,
     fun forget() {
         firstTaskContinuation = null
         answeredQuestions = emptyMap()
+        seenQuestions.clear()
         pairingInput.edit("")
         viewModelScope.launch {
             val context = getApplication<Application>()
