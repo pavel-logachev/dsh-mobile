@@ -51,7 +51,7 @@ Supply the same workspace file/host name when originally customized. Verificatio
 The parent/operator performs this separately, only after host/relay reviews and acceptance:
 
 1. Build/check the host package and confirm the strict plugin `{dshVersion:<exact verified installed version>,configPath:<absolute>}` API. Verify the actual installed DSH version and that loopback port 19445 is free. Preparation alone does not establish these facts.
-2. Privately back up the existing web profile patch (normally `$env:DSH_HOME/profiles/web/cordis.patch.yml`). Review the generated snippet and safe workspace scope.
+2. Privately back up the existing web profile patch (`profiles/web/cordis.patch.yml` in the DSH folder: `DSH_HOME`, or `~/.dsh` when the variable is not set). Review the generated snippet and safe workspace scope.
 3. Enable **only** the new `dsh-mobile-companion` insertion from the separate snippet, retaining every unrelated patch/plugin. Its `name` points to this project's built `host/dist/plugin.js`; config references private `host.json`. Do not place connector credentials or inline host config in the active YAML.
 4. Confirm live plugin insertion and connector readiness through the existing runtime. Do not start a second DSH server or restart the user's running work without separate consent.
 

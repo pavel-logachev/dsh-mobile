@@ -27,7 +27,9 @@ Supported DeepSeek Harness versions: `0.2.0-rc.2`, `0.2.1-alpha.1`, `0.2.1-rc.5`
 
 - The new-chat sheet offers a model and its reasoning effort. The chat is created, the model applied, and only then the first message is sent.
 - If the model cannot be applied after the chat is created, the app reports an unclear result and does not repeat the command by itself.
-- **The choice also becomes the DSH default on the computer.** DSH has no setting for one chat only in any inspected version, including `0.4.0-rc.1`. The app says so in the picker, in Russian and English. "Computer default" returns to creating a chat without a choice.
+- **The choice stays in that chat.** The default model on the computer does not change. The same now applies to changing the model of an existing chat; host 1.0.0 changed the default there too.
+- DSH `0.2.0-rc.2`, `0.2.1-alpha.1` and `0.2.1-rc.5` cannot store a choice for one chat only. With them the choice also becomes the default on the computer, and the app says so in the picker, in Russian and English.
+- "Computer default" returns to creating a chat without a choice.
 - The current effort is shown next to the model in the menu and the picker.
 
 ### Chat statistics (host, Android)
@@ -46,7 +48,9 @@ Supported DeepSeek Harness versions: `0.2.0-rc.2`, `0.2.1-alpha.1`, `0.2.1-rc.5`
 ### Settings, demo and setup
 
 - New "About" section with the version and "Rate on RuStore". It opens the store page; there is no pop-up, tracking or new permission.
-- The offline demo keeps its chats and answers when the screen rotates and shows sample statistics.
+- The model list no longer jumps when it opens. With system animations turned off, it could stay shifted above the bottom edge.
+- The offline demo offers the model and effort for a new chat, shows sample statistics and keeps its chats and answers when the screen rotates. Attachments and notifications still need a computer.
+- The installer follows the same rule as DSH for its folder: `DSH_HOME`, otherwise `~/.dsh`. Before, it stopped with an unclear error when the variable was not set.
 - Setup accepts OpenSSL 4 along with OpenSSL 3 and finds it inside current Git for Windows. Host 1.0.0 refused OpenSSL 4, so a fresh setup with current Git failed with `openssl_required`.
 
 ### Not included
@@ -75,16 +79,17 @@ APK signing certificate SHA-256 (unchanged since 0.4.0): `F9080C63B49A0BDE6B74AA
 
 | Gate | Result |
 |---|---|
-| DSH `0.2.2-rc.5`, `0.2.3-alpha.4`, `0.3.0-rc.1`, `0.3.0-rc.5` | Isolated installed runtimes: `typecheck.mjs` 0 diagnostics; full canary **28/28**; `--registry-check` **24/24**; phone canary **13/13**; 0 network/subprocess/outside writes. |
-| DSH `0.4.0-rc.1` | The same, with `--registry-check` **27/27**: three more checks for the new event, shared folders and a moved session. |
-| Host plugin `1.1.0` | `npm run check`: 397 pass, 0 fail (7 optional external-Cordis tests skipped) with OpenSSL 4.1.0; certificate and relay tests also with OpenSSL 3.5.9; `tools/install-host.test.ps1`: 28 passed. |
+| DSH `0.2.2-rc.5`, `0.2.3-alpha.4`, `0.3.0-rc.1`, `0.3.0-rc.5` | Isolated installed runtimes: `typecheck.mjs` 0 diagnostics; full canary **31/31**; `--registry-check` **25/25**; phone canary **13/13**; 0 network/subprocess/outside writes. |
+| DSH `0.4.0-rc.1` | The same, with `--registry-check` **28/28**: three more checks for the new event, shared folders and a moved session. |
+| Host plugin `1.1.0` | `npm run check`: 399 pass, 0 fail with OpenSSL 4.1.0; certificate and relay tests also with OpenSSL 3.5.9. |
+| Tests with an installed DSH | The 7 tests that `npm run check` skips without `DSH_MOBILE_CORDIS_MODULE`: pass on each of the five versions above (9 of 9 with subtests). They cover the transfer of uploads from plugin 0.7.0 and questions asked without a timeout. |
 | Relay | `npm test`: **19 pass, 0 fail**. |
-| Release tooling | `install-host.test.ps1`, `mobile-remote-setup.test.ps1`, `android-release.test.ps1`: PASS; `release_workflow_test.py`: **6 OK**; `node --test tools/*.test.mjs tools/dsh-canary/*.test.mjs`: **20/20** with `0.3.0-rc.5` and with `0.4.0-rc.1`. |
-| Android `1.1.0` | 609 unit tests (98 suites), 0 failures; `lintRelease`: 0 errors, 28 warnings; debug build with the same 9 allowlisted permissions. |
-| Emulator | Android 16 (API 36) with the debug build. Against a real isolated DSH `0.4.0-rc.1` with a synthetic model: pairing, chat list, a chat with a chosen model, a live reply, statistics, rotation. In the offline demo: answer to a question and rotation, links, both themes, both languages, the RuStore link. |
+| Release tooling | `install-host.test.ps1`: **30 passed**; `mobile-remote-setup.test.ps1`, `android-release.test.ps1`: PASS; `release_workflow_test.py`: **6 OK**; `node --test tools/*.test.mjs tools/dsh-canary/*.test.mjs`: **20/20** with `0.3.0-rc.5` and with `0.4.0-rc.1`. |
+| Android `1.1.0` | 612 unit tests (98 suites), 0 failures; `lintRelease`: 0 errors, 28 warnings; debug build with the same 9 allowlisted permissions. |
+| Emulator | Android 16 (API 36) with the debug build. Against a real isolated DSH `0.4.0-rc.1` with a synthetic model: pairing, chat list, a chat with a chosen model, a live reply, statistics, rotation. In the offline demo: model and effort for a new chat, statistics, answer to a question and rotation, links, both themes, both languages, the RuStore link. |
 
 Not covered by this record:
 
 - A physical phone. The last check on a real device was made for 1.0.0.
 - An external model: the canary model is synthetic.
-- Four optional tests with an external Cordis fail on DSH `0.2.2-rc.5` and later, because their test graph is older than these versions. They are skipped in the normal run, and the phone canary checks the same behavior on every version above.
+- DSH `0.2.0-rc.2`, `0.2.1-alpha.1` and `0.2.1-rc.5`: they stay on earlier runs. For 1.1.0 their packages were read, not run.

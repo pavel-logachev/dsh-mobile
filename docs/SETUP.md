@@ -28,8 +28,10 @@ A checksum detects corruption/substitution relative to the reviewed release; a c
 node --version
 Get-Command dsh
 dsh --version
-$env:DSH_HOME
-Test-Path (Join-Path $env:DSH_HOME 'profiles/web/package.json')
+# DSH uses DSH_HOME, or ~/.dsh when the variable is not set. A launcher can set its own folder.
+$dshHome = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE '.dsh' }
+$dshHome
+Test-Path (Join-Path $dshHome 'profiles/web/package.json')
 Get-NetTCPConnection -State Listen -LocalPort 19445 -ErrorAction SilentlyContinue
 ```
 
@@ -48,7 +50,7 @@ Require **Node 24.x** and an exact DSH version in this explicit allowlist:
 
 Do not accept an arbitrary semver range, “latest”, matching method names, or an unverified version string. The plugin requires an explicit `dshVersion` declaration. The installer checks the real `dsh --version`; standalone setup defaults to auto-detection and validates its output. If `dsh` is not on PATH, locate the owner's already-installed trusted launcher and pass `-DshCommand '<absolute launcher>'` to the installer. Do not download another DSH runtime or change a running installation just to make preflight succeed.
 
-Confirm the correct `DSH_HOME` with the owner; do not guess from this source checkout. The installer requires an existing web profile and never creates one. If port 19445 is occupied, identify it without terminating it; choose another approved companion port and use it consistently. Never replace the existing DSH process/service or start a second web server. HMR package presence is not proof that profile hot reload is active.
+Confirm the correct DSH folder with the owner; do not guess from this source checkout. The installer follows the same rule as DSH (`DSH_HOME`, otherwise `~/.dsh`) and prints the folder it uses; pass `-DshHome '<folder>'` if DSH is started with another one. It requires an existing web profile and never creates one. If port 19445 is occupied, identify it without terminating it; choose another approved companion port and use it consistently. Never replace the existing DSH process/service or start a second web server. HMR package presence is not proof that profile hot reload is active.
 
 ### Prerequisite download and installation — separate consent
 

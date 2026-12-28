@@ -12,8 +12,8 @@ This canary executes the **actual installed DSH SessionController** and the comp
 | `0.2.2-rc.5` | Verified for 1.0.0 on isolated installed `0.2.2-rc.5` runtime (`dsh-tool-executor-native`, `dsh-api-gateway`, `team/mode` non-surface event): `typecheck.mjs` 0 diagnostics, full isolated canary **25/25** (0 network/subprocess/outside writes, clean disposal), `--registry-check` **23/23**. |
 | `0.2.3-alpha.4` | Verified for 1.0.0 on isolated installed `0.2.3-alpha.4` runtime (`dsh-session-store` + `dsh-session-data-persisted`, `dsh-tool-registry-native`, `action-cards/decision` and `workspace-root/change` non-surface events, Cordis 4.2): `typecheck.mjs` 0 diagnostics, full isolated canary **25/25**, `--registry-check` **23/23**. |
 | `0.3.0-rc.1` | Verified for 1.0.0 on isolated installed `0.3.0-rc.1` runtime (`dsh-session-store` + `dsh-session-data-persisted`, `dsh-tool-registry-native`, `action-cards/decision` and `workspace-root/change` non-surface events, Cordis 4.2): `typecheck.mjs` 0 diagnostics, full isolated canary **25/25**, `--registry-check` **23/23**. |
-| `0.3.0-rc.5` | Verified for 1.1.0 on the isolated installed runtime (Cordis 4.2.1). Declarations of the session, workspace and workspace-registry controllers and the 65 known event types are the same as in `0.3.0-rc.1`. `typecheck.mjs` 0 diagnostics, full canary **28/28**, `--registry-check` **24/24**, phone canary **13/13**. |
-| `0.4.0-rc.1` | Verified for 1.1.0 on the isolated installed runtime (Cordis 4.3.0). New durable event `environment/change`, `events` instead of `page`, environments instead of one workspace path (see below). `typecheck.mjs` 0 diagnostics, full canary **28/28**, `--registry-check` **27/27**, phone canary **13/13**. |
+| `0.3.0-rc.5` | Verified for 1.1.0 on the isolated installed runtime (Cordis 4.2.1). Declarations of the session, workspace and workspace-registry controllers and the 65 known event types are the same as in `0.3.0-rc.1`. `typecheck.mjs` 0 diagnostics, full canary **31/31**, `--registry-check` **25/25**, phone canary **13/13**. |
+| `0.4.0-rc.1` | Verified for 1.1.0 on the isolated installed runtime (Cordis 4.3.0). New durable event `environment/change`, `events` instead of `page`, environments instead of one workspace path (see below). `typecheck.mjs` 0 diagnostics, full canary **31/31**, `--registry-check` **28/28**, phone canary **13/13**. |
 
 ### Runs for 1.1.0
 
@@ -21,11 +21,11 @@ All runs used separately installed runtimes, 0 network attempts, 0 subprocesses,
 
 | DSH | Cordis | `typecheck.mjs` | Full `run.mjs` | `--registry-check` | Phone canary |
 |---|---|---|---|---|---|
-| `0.2.2-rc.5` | 4.1.0 | 0 diagnostics | 28/28 | 24/24 | 13/13 |
-| `0.2.3-alpha.4` | 4.2.0 | 0 diagnostics | 28/28 | 24/24 | 13/13 |
-| `0.3.0-rc.1` | 4.2.0 | 0 diagnostics | 28/28 | 24/24 | 13/13 |
-| `0.3.0-rc.5` | 4.2.1 | 0 diagnostics | 28/28 | 24/24 | 13/13 |
-| `0.4.0-rc.1` | 4.3.0 | 0 diagnostics | 28/28 | 27/27 | 13/13 |
+| `0.2.2-rc.5` | 4.1.0 | 0 diagnostics | 31/31 | 25/25 | 13/13 |
+| `0.2.3-alpha.4` | 4.2.0 | 0 diagnostics | 31/31 | 25/25 | 13/13 |
+| `0.3.0-rc.1` | 4.2.0 | 0 diagnostics | 31/31 | 25/25 | 13/13 |
+| `0.3.0-rc.5` | 4.2.1 | 0 diagnostics | 31/31 | 25/25 | 13/13 |
+| `0.4.0-rc.1` | 4.3.0 | 0 diagnostics | 31/31 | 28/28 | 13/13 |
 
 `0.2.0-rc.2`, `0.2.1-alpha.1` and `0.2.1-rc.5` stay on their earlier evidence and were not rerun for 1.1.0. The phone canary is `host/test/phone-real-canary.mjs`: rename, model choice, queue and steer, questions, attachments and files against the real DSH services.
 
@@ -34,7 +34,7 @@ All runs used separately installed runtimes, 0 network attempts, 0 subprocesses,
 - Every session started from a registered workspace now writes a durable `environment/change` event in its first turn. The host does not know how to skip an unknown required event, so without the new entry in its list of known events every such chat would open as unsupported.
 - `SessionController.page()` is gone. `events(request, signal)` is the same read and has existed since 0.2.2; the host uses it when present and `page` otherwise.
 - A workspace no longer has `path` or `status()`. It has a default environment, and the environment registry holds the main directory. Several workspaces may start in the same folder, so the host asks the registry which workspace owns a session instead of comparing folders. Host 1.0.0 answers `workspace_registry_unavailable` on this version.
-- Full-text search, session fork and queue resume are new upstream calls. The companion does not use them.
+- Compared with 0.3.0-rc.5, `SessionController` gains `forkSession` and `resumeQueue`, and `search` moves to the separate `dsh-session-search` package. Plain `fork` has existed since 0.2.2. The companion does not use any of them.
 
 The runs also found an older defect: since `0.2.3-alpha.4` the model catalog lives in the `modelController` service, so host 1.0.0 did not offer model choice on `0.2.3-alpha.4` and `0.3.0-rc.1`. Host 1.1.0 reads the catalog from its actual owner, and the canary now checks it.
 
@@ -79,7 +79,7 @@ node --expose-internals tools/dsh-canary/run.mjs --registry-check --port 19446
 
 It adds the actual installed Cordis Loader/Include, WorkspaceController, AgentPresetRegistry and one explicitly synthetic empty preset to the audited service graph. It writes a new owned profile patch under the overridden synthetic `DSH_HOME`, parses it with the installed `dsh-app-boot` patch reader (never calling `boot`/`loadProfile`), then mounts the companion as the last `insert` row via its built `file://.../host/dist/plugin.js` URL and private `configPath`. It never reads or modifies the owner's profile. Normal mode still forbids Loader and still has no preset registry.
 
-The canary asserts that the companion and registry share a realm, the required services are active, `ctx.get('workspaceRegistry')` succeeds without companion inject, and repeated reads have different proxy references but the same `cordis.original` identity. It seeds three real registered workspaces and one real session per workspace, pairs a synthetic all-scope device, and checks authenticated HTTP workspace order/titles/UUIDs, per-workspace session lists, create/attachment in the real WorkspaceController baseline, requestId dedup, rename/reorder/archive, explicit registry lookup loss returning 503, and plugin/listener disposal. The lookup-loss fault injection uses the provider-owned Cordis `set` API; disposing the real registry provider instead also unloads the required SessionController/companion and closes the listener. There are zero model calls in this mode. It does not exercise a relay or a physical phone.
+The canary asserts that the companion and registry share a realm, the required services are active, `ctx.get('workspaceRegistry')` succeeds without companion inject, and repeated reads have different proxy references but the same `cordis.original` identity. It seeds three real registered workspaces and one real session per workspace, pairs a synthetic all-scope device, and checks authenticated HTTP workspace order/titles/UUIDs, per-workspace session lists, create/attachment in the real WorkspaceController baseline, requestId dedup, rename/reorder/archive, explicit registry lookup loss returning 503, and plugin/listener disposal. The lookup-loss fault injection uses the provider-owned Cordis `set` API; disposing the real registry provider instead also unloads the required SessionController/companion and closes the listener. Listing and creating chats makes no model call, and the run checks this. After that the mode makes four calls of the synthetic model: one turn of a registered chat and three subagent turns (`controllerCalls: 4` in the receipt). No external model is called. It does not exercise a relay or a physical phone.
 
 `--expose-internals` is required **only for this mode**: the installed Loader's module loader otherwise imports a native fallback DLL into TEMP, which Windows pins until process exit and prevents in-process cleanup. The runner rejects a missing flag before creating state. This flag affects only the new canary process, not installed runtime files. Do not combine `--registry-check` with `--serve` or `--controller-only`.
 
@@ -105,10 +105,10 @@ File uploads require the real client connection service, whose BrowserAuth initi
 8. Cold `list`, `events` (`page` before 0.2.2), `projections` and one opening `follow` snapshot leave both Session and Agent unattached, with zero LLM calls.
 9. Built companion adapter: absent-preset/session catalogs, cold-safe snapshot/watch, create/adopt, prompt, normalized provisional text, disconnect/reconnect and conservative observed-cursor cancellation.
 10. Real in-process fork, spawn and nested fork through rc.5 `subagents.startActivation`: durable descriptor/provider/parent links, idle main Agent with one/two running descendants, watch transition back to zero, hidden child addresses/catalog entries, exact completed child results and released child Agents. `delivery: 'caller'` returns results without waking the idle parent; activation disposal owns cleanup.
-11. Chat statistics from the real `dsh-session-stats` and `dsh-token-meter` projections, the model catalog from its real owner, and a new chat created with a chosen model through the real `selectModel`.
+11. Chat statistics from the real `dsh-session-stats` and `dsh-token-meter` projections, the model catalog from its real owner, and a chosen model with an effort for a new and for an existing chat. The choice is durable in the real session log, the next real request arrives with that model and effort, another chat keeps the default, and nothing writes the DSH default. As a control, `SessionController.selectModel` does trigger the same watcher. Registry mode repeats a create with a model over HTTP through the mounted plugin.
 12. On 0.4.0 in registry mode: the `environment/change` record of a real first turn, two workspaces that share one folder, and a session that follows its workspace account after a move.
 
-The full run records **28 checks** across controller (7), subagents (6), cold reads (4) and mobile adapter (11) since 1.1.0, with no phase skips (1.0.0 recorded 25, without the last three adapter checks for statistics, model catalog and create with a model): 6 deterministic calls before remount (3 controller + 3 children) and 2 after remount. The original repair at `32eb825` recorded 24 checks before the prompt-outcomes check was added. `--controller-only` and `--registry-check` remain separate diagnostic modes, not substitutes for this full release gate. Unit tests additionally inject observer failures with one active child and with nested active children, and require no remaining Agents, model streams or subagent service before reusing the Context.
+The full run records **31 checks** across controller (7), subagents (6), cold reads (4) and mobile adapter (14) since 1.1.0, with no phase skips (1.0.0 recorded 25, without the last six adapter checks for statistics, model catalog and model choice): 6 deterministic calls before remount (3 controller + 3 children) and 5 after remount (2 prompts + 3 for model choice). The original repair at `32eb825` recorded 24 checks before the prompt-outcomes check was added. `--controller-only` and `--registry-check` remain separate diagnostic modes, not substitutes for this full release gate. Unit tests additionally inject observer failures with one active child and with nested active children, and require no remaining Agents, model streams or subagent service before reusing the Context.
 
 The cold-read boundary is essential: rc.2 `follow` promotes a prepared persisted session **after the opening snapshot is yielded**. Cold reads call `next()` once, then abort/`return()`, never a second pull. The companion watcher polls cold-safe authoritative openings rather than accidentally resuming a session.
 
@@ -186,6 +186,8 @@ npm.cmd run check
 npx.cmd tsc --noEmit -p tsconfig.json
 Pop-Location
 ```
+
+With the variable set, `npm run check` also runs seven tests against real packages of that installation: plugin composition and disposal, the workspace registry, the transfer of uploads from plugin 0.7.0, the private relay configuration, and questions asked without a timeout, including the answer from the phone. They passed for 1.1.0 on the five versions of the table above. The phone canary does not replace them.
 
 Record current test/check counts, package versions and actual canary counters in your ignored local receipt. Require zero prohibited network/subprocess/outside-write attempts, listener disposal and owned-state removal. The direct adapter canary supplies `expectedWorkspaceId` to create/prompt/cancel; the serve wrapper forwards it unchanged.
 

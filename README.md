@@ -1,4 +1,4 @@
-<picture><source media="(max-width: 767px)" srcset="docs/assets/dsh-mobile-banner-mobile.png"><img src="docs/assets/dsh-mobile-banner.png" alt="DSH Mobile screens for Android. Chats and notifications are on the phone; the agent works on the computer."></picture>
+<picture><source media="(max-width: 767px)" srcset="docs/assets/dsh-mobile-banner-mobile.png"><img src="docs/assets/dsh-mobile-banner.png" alt="DSH Mobile 1.1.0 for Android: a reply with code, the chat list and chat statistics on the phone. The agent works on the computer."></picture>
 
 # DSH Mobile
 
@@ -23,7 +23,7 @@ Models, tools and subscriptions stay on the computer. DSH Mobile has no cloud se
 The current release is **1.1.0**: app 1.1.0 (versionCode 22) and companion plugin 1.1.0. The relay has not changed since 0.9.2. Upgrade the app and the plugin together.
 
 - **DeepSeek Harness 0.3.0-rc.5 and 0.4.0-rc.1.** Both are verified on the real runtimes, and all earlier supported versions stay. The 1.0.0 installer refuses them. [Evidence matrix](<docs/DSH_CANARY.md#compatibility-evidence>).
-- **Model and effort for a new chat.** Pick them in the new-chat sheet. DSH has no per-chat setting, so the choice also becomes the default on the computer; the app says so next to the choice. Changing a model works again on DSH 0.2.3 – 0.3.0.
+- **Model and effort for a new chat.** Pick them in the new-chat sheet. The choice belongs to that chat, and the default on the computer stays as it was. DSH 0.2.0 and 0.2.1 cannot do this: there the default changes too, and the app says so next to the choice. Changing a model works again on DSH 0.2.3 – 0.3.0.
 - **Chat statistics.** Context fill, tokens, cache hits, turns, steps, timing and reply speed, in the ⋯ menu. For DeepSeek models a dollar mark shows peak hours: approximately, by the UTC schedule, without Chinese public holidays. Cost appears only if a pricing plugin in your DSH reports it.
 - **Links open.** Web and e-mail links in replies are tappable. Local files, scripts and app links stay plain text.
 - **Calmer chats.** Questions you answered earlier no longer come back as cards, and the confirmation of a fresh answer survives screen rotation. A tap on a message no longer flashes.
@@ -77,7 +77,7 @@ The model picker, statistics, quieter questions and links are based on contribut
 - **Read the reply in real time.** Markdown, tables, code blocks with a copy button, tappable web and e-mail links. Images from messages appear right in the conversation; tap one to open a full-screen viewer where you can zoom in, send it via Share or save it. Files from messages can be downloaded – up to 20 MiB. Service events are collapsed into an “Agent activity” line – the full text opens on tap. A long compacted chat whose older history cannot be restored within the limits opens with the latest messages and a note that the history is truncated.
 - **Add messages and steer while the agent works.** By default a message joins the DSH queue and reaches the agent on its next turn. “Steer” delivers it at the agent's next step without stopping the current turn: hold the send button or tap ↳ on a queued message. You can also remove a message from the queue.
 - **Answer the agent's questions.** Pick one or more options, write your own answer or skip the question. The option the agent recommends is marked but not preselected. Approvals of agent actions stay on the computer.
-- **Rename a chat and change its model.** Both actions are in the ⋯ menu. The new model applies from the next model request, possibly as early as the next step of the running turn; a request that is already in progress is not switched. DSH also saves the chosen model as its default for new chats.
+- **Rename a chat and change its model.** Both actions are in the ⋯ menu. The new model applies from the next model request, possibly as early as the next step of the running turn; a request that is already in progress is not switched. The choice belongs to this chat; only DSH 0.2.0 and 0.2.1 also make it the default for new chats.
 - **See what a chat has used.** “Chat statistics” in the ⋯ menu shows context fill, tokens, cache hits, turns, steps, timing and reply speed.
 - **Stop a run.** A separate Stop button asks for confirmation.
 - **Get notifications for your tasks.** One local switch enables watches for phone-started tasks when the host publishes `promptOutcomes`. Completion, failure and needs-answer alerts open the corresponding chat; a final outcome replaces its waiting alert. Android channels control sound. Desktop-started tasks are not automatically watched. [Contract and limits](<docs/NOTIFICATIONS_0.9.md>).
@@ -87,31 +87,31 @@ Features are available only when the host reports their capability. Use the app 
 
 The theme follows the system one; you can also choose light or dark manually. The interface is in Russian and English: the language follows the system or is chosen in the app settings. Large font sizes are supported.
 
-<picture><source media="(max-width: 767px)" srcset="docs/assets/dsh-mobile-screens-mobile.png"><img src="docs/assets/dsh-mobile-screens.png" alt="Three DSH Mobile 1.0 screens: project chats with the Working now section, Kotlin and diff syntax highlighting with offline voice input, and an agent question card."></picture>
+<picture><source media="(max-width: 767px)" srcset="docs/assets/dsh-mobile-screens-mobile.png"><img src="docs/assets/dsh-mobile-screens.png" alt="Three DSH Mobile 1.1.0 screens: a new chat with a chosen model and effort, chat statistics, and an agent question card."></picture>
 
-The screenshots were taken on a real Android device in the built-in offline demo mode with synthetic data. They contain no real chats or connected models.
+The screenshots were taken in an Android 16 emulator in the built-in offline demo with synthetic data. You can open the same screens without a computer: tap “Try interactive demo”. They contain no real chats or connected models.
 
-## Screenshots (1.0)
+## Screenshots (1.1.0)
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/images/1.0/chats.png" width="320" alt="Chats list with Working now cards and pinned projects"><br>
-      <sub><b>Chats &amp; Working now.</b> Pinned project tabs, active task status and questions waiting for your decision.</sub>
+      <img src="docs/images/1.1/chats.png" width="320" alt="Chat list with a running task, a question that waits for a decision and a new reply"><br>
+      <sub><b>Chats and Working now.</b> Running tasks and questions that wait for you are on top.</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/images/1.0/chat-code.png" width="320" alt="Syntax-highlighted Kotlin and diff code blocks with offline voice dictation button"><br>
-      <sub><b>Code, diff &amp; offline voice.</b> Built-in Kotlin/diff syntax highlighting, Markdown tables and the local <code>tinyasr</code> mic button.</sub>
+      <img src="docs/images/1.1/chat-code.png" width="320" alt="Reply with highlighted Kotlin and diff code, a table and a link"><br>
+      <sub><b>Code, tables and links.</b> Kotlin and diff highlighting, a copy button and tappable web links.</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/images/1.0/question.png" width="320" alt="Agent question card with Recommended badge and custom reply input"><br>
-      <sub><b>Agent questions.</b> Pick an option, type your own reply or skip — recommended choices are marked clearly.</sub>
+      <img src="docs/images/1.1/menu.png" width="320" alt="Chat menu with the current model and effort and the chat statistics item"><br>
+      <sub><b>Chat menu.</b> The current model and effort, chat statistics, rename and search.</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/images/1.0/menu.png" width="320" alt="Chat overflow menu for renaming, switching model and searching in chat"><br>
-      <sub><b>Chat menu.</b> Rename the chat, switch the active model, search inside the conversation or refresh.</sub>
+      <img src="docs/images/1.1/effort.png" width="320" alt="Reasoning effort choice for DeepSeek-V4-Pro: default, Off, Low, High and Max"><br>
+      <sub><b>Model and effort.</b> For a new chat or an existing one. The choice stays in that chat.</sub>
     </td>
   </tr>
 </table>
@@ -159,14 +159,22 @@ You can hand the detailed [setup guide](<docs/SETUP.md>) to your DSH agent. It c
 
 3. **Prepare the plugin on the computer.**
 
+   First find the DSH folder. DSH uses `DSH_HOME`, or `~/.dsh` if this variable is not set. If your launcher sets another folder, assign it to `$dshHome` yourself.
+
+   ```powershell
+   $dshHome = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE '.dsh' }
+   Test-Path (Join-Path $dshHome 'profiles/web/package.json')
+   # True is required. False: start the DSH web interface once, or correct $dshHome.
+   ```
+
    Extract the [installer](<tools/install-host.ps1>) from the archive and read it. In the commands below, replace the placeholders: the path to the script and the computer's address on your home network or in Tailscale. If you do not need an additional address, remove the second element of the array.
 
    ```powershell
    $installer = '<ABSOLUTE_REVIEWED_INSTALL_HOST_PS1>'
    $hosts = @('<ACTUAL_PRIMARY_LAN_OR_TAILSCALE_HOST>', '<OPTIONAL_ADDITIONAL_SAN>')
    # Remove the second element if not needed. Substitute approved real values locally.
-   & $installer -ZipPath $zip -Hosts $hosts -WhatIf
-   & $installer -ZipPath $zip -Hosts $hosts
+   & $installer -ZipPath $zip -Hosts $hosts -DshHome $dshHome -WhatIf
+   & $installer -ZipPath $zip -Hosts $hosts -DshHome $dshHome
    ```
 
    This step prepares the files and configuration but does not yet connect the plugin to DSH.
@@ -176,7 +184,7 @@ You can hand the detailed [setup guide](<docs/SETUP.md>) to your DSH agent. It c
    After reviewing the proposed changes:
 
    ```powershell
-   & $installer -ZipPath $zip -Hosts $hosts -Activate
+   & $installer -ZipPath $zip -Hosts $hosts -DshHome $dshHome -Activate
    ```
 
    The installer does not restart DSH. If the plugin has not started, follow the troubleshooting steps in the [guide](<docs/SETUP.md>): a restart may be needed, but it is approved separately.
@@ -210,7 +218,7 @@ You can hand the detailed [setup guide](<docs/SETUP.md>) to your DSH agent. It c
    node $cli pair --config $config --read all --execute all --ttl 300 --qr
    ```
 
-   In the app, tap “Scan QR code”, check the computer's address and the certificate fingerprint, then confirm pairing. The camera is used only for scanning; the code is recognized without a network and without Google services.
+   In the app, tap “Scan QR code”, check the computer's address and the certificate fingerprint, then confirm pairing. The code is recognized without a network and without Google services. Apart from this, the camera is used only when you take a photo for a message.
 
 **To use it away from home,** install Tailscale on the computer and the phone, connect both to your Tailscale network and specify the computer's name when preparing the plugin. You do not need to open a port on your router. The alternative is [your own relay on a VPS](<docs/RELAY_DEPLOYMENT.md>).
 
@@ -247,10 +255,10 @@ Full details are in the [release notes](<docs/RELEASE_1.1.0.md#verification>); c
 
 | Component | What was checked |
 |---|---|
-| DSH `0.2.2-rc.5`, `0.2.3-alpha.4`, `0.3.0-rc.1`, `0.3.0-rc.5`, `0.4.0-rc.1` | Isolated installed runtimes: `typecheck.mjs` 0 diagnostics, full canary **28/28**, `--registry-check` **24/24** (**27/27** on `0.4.0-rc.1`), phone canary **13/13**, 0 network/subprocess/outside writes |
-| Android 1.1.0 | 609 unit tests (98 suites), 0 failures; `lintRelease`: 0 errors, 28 warnings; debug build with the same 9 allowlisted permissions |
+| DSH `0.2.2-rc.5`, `0.2.3-alpha.4`, `0.3.0-rc.1`, `0.3.0-rc.5`, `0.4.0-rc.1` | Isolated installed runtimes: `typecheck.mjs` 0 diagnostics, full canary **31/31**, `--registry-check` **25/25** (**28/28** on `0.4.0-rc.1`), phone canary **13/13**, 0 network/subprocess/outside writes |
+| Android 1.1.0 | 612 unit tests (98 suites), 0 failures; `lintRelease`: 0 errors, 28 warnings; debug build with the same 9 allowlisted permissions |
 | Android emulator | Android 16: pairing, a chat with a chosen model, a live reply and statistics against a real isolated DSH `0.4.0-rc.1` with a synthetic model; links, rotation, both themes and languages in the offline demo |
-| Plugin 1.1.0 | `npm run check`: 397 pass, 0 fail (7 optional external-Cordis tests skipped) with OpenSSL 4.1.0; certificate and relay tests also with OpenSSL 3.5.9; `tools/install-host.test.ps1`: 28 passed |
+| Plugin 1.1.0 | `npm run check`: 399 pass, 0 fail with OpenSSL 4.1.0; 7 more tests need an installed DSH and pass on each of the five versions above; certificate and relay tests also with OpenSSL 3.5.9; `tools/install-host.test.ps1`: 30 passed |
 | Relay | 19/19, unchanged since 0.9.2 |
 
 ## Limitations
