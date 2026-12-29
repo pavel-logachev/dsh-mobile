@@ -92,6 +92,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        with:
+          # Downloads only: never reuse test or lint results from an earlier run.
+          gradle-home-cache-excludes: caches/build-cache-1
       - name: Install required Android SDK packages
         shell: bash
         run: |
@@ -102,17 +107,29 @@ jobs:
           yes | "$sdkmanager" --licenses >/dev/null
           set -o pipefail
           "$sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
-      - name: Build, unit-test and lint
+      - name: Download Robolectric Android images
+        # Large files from Maven Central. Retry the download only; tests are never retried.
         working-directory: android
         shell: bash
         run: |
           chmod +x gradlew
+          for pause in 15 30; do
+            ./gradlew --no-daemon --console=plain :app:robolectricImages && exit 0
+            sleep "$pause"
+          done
+          ./gradlew --no-daemon --console=plain :app:robolectricImages
+      - name: Build, unit-test and lint
+        working-directory: android
+        shell: bash
+        run: |
           ./gradlew --no-daemon --console=plain :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintRelease
-      - name: Upload JVM test failure diagnostics
+      - name: Upload JVM test and lint failure diagnostics
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: android-test-results
-          path: android/app/build/test-results/testDebugUnitTest/
+          path: |
+            android/app/build/test-results/testDebugUnitTest/
+            android/app/build/reports/lint-results-*
           if-no-files-found: ignore
           retention-days: 7

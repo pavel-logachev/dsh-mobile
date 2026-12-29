@@ -34,6 +34,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        with:
+          # A tag build only reads what CI on the default branch stored.
+          cache-read-only: true
+          # Downloads only: never reuse test or lint results from an earlier run.
+          gradle-home-cache-excludes: caches/build-cache-1
       - name: Install required Android SDK packages
         shell: bash
         run: |
@@ -43,11 +50,21 @@ jobs:
           yes | "$sdkmanager" --licenses >/dev/null
           set -o pipefail
           "$sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
-      - name: Build, unit-test and lint debug and release
+      - name: Download Robolectric Android images
+        # Large files from Maven Central. Retry the download only; tests are never retried.
         working-directory: android
         shell: bash
         run: |
           chmod +x gradlew
+          for pause in 15 30; do
+            ./gradlew --no-daemon --console=plain :app:robolectricImages && exit 0
+            sleep "$pause"
+          done
+          ./gradlew --no-daemon --console=plain :app:robolectricImages
+      - name: Build, unit-test and lint debug and release
+        working-directory: android
+        shell: bash
+        run: |
           ./gradlew --no-daemon --console=plain :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintRelease
       - name: Verify actual release permission and component surface
         shell: bash

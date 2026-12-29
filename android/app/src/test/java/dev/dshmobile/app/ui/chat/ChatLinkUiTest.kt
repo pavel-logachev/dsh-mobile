@@ -2,6 +2,7 @@ package dev.dshmobile.app.ui.chat
 
 import android.content.ActivityNotFoundException
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
@@ -35,7 +36,7 @@ class ChatLinkUiTest {
         val repo = StaticRepository(chatState(message))
         withViewModel(repo) { vm ->
             compose.setContent { MobileTheme { CompositionLocalProvider(LocalUriHandler provides object : UriHandler { override fun openUri(uri: String) = open(uri) }) {
-                ChatScreen(repo.state.value, vm, "chat", {}, {})
+                ChatScreen(repo.state.collectAsState().value, vm, "chat", {}, {})
             } } }
             test()
         }

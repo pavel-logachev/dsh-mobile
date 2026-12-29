@@ -1,5 +1,6 @@
 package dev.dshmobile.app.ui.chat
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dev.dshmobile.app.model.*
@@ -106,7 +107,7 @@ class ChatStatsEntryTest {
     @Test fun `chat header shows the tariff and the menu shows model effort and opens statistics`() {
         val repo = StaticRepository(chatState("Synthetic answer", statsCapabilities, SessionModel("deepseek-official", "flash", "low"), pricedStats))
         withViewModel(repo) { vm ->
-            compose.setContent { MobileTheme { ChatScreen(repo.state.value, vm, "chat", {}, {}) } }
+            compose.setContent { MobileTheme { ChatScreen(repo.state.collectAsState().value, vm, "chat", {}, {}) } }
             compose.onNode(hasContentDescription("approximate by the UTC schedule", substring = true) and hasAnyAncestor(hasTestTag("chat_tariff")), useUnmergedTree = true).assertExists()
             compose.runOnIdle { renderActivity(compose.activity, "chat-header-tariff") }
             compose.onNodeWithTag("chat_more").performClick()
@@ -123,7 +124,7 @@ class ChatStatsEntryTest {
     @Test fun `another provider keeps statistics without a DeepSeek tariff`() {
         val repo = StaticRepository(chatState("Synthetic answer", statsCapabilities, SessionModel("anthropic", "claude-sonnet"), officialStats))
         withViewModel(repo) { vm ->
-            compose.setContent { MobileTheme { ChatScreen(repo.state.value, vm, "chat", {}, {}) } }
+            compose.setContent { MobileTheme { ChatScreen(repo.state.collectAsState().value, vm, "chat", {}, {}) } }
             compose.onNodeWithTag("chat_tariff", useUnmergedTree = true).assertDoesNotExist()
             compose.onNodeWithTag("chat_more").performClick()
             compose.onNodeWithTag("chat_stats").assertExists()
@@ -134,7 +135,7 @@ class ChatStatsEntryTest {
     @Test fun `a host without statistics shows neither the menu item nor the tariff`() {
         val repo = StaticRepository(chatState("Synthetic answer", statsCapabilities.copy(statistics = false), SessionModel("deepseek-official", "flash")))
         withViewModel(repo) { vm ->
-            compose.setContent { MobileTheme { ChatScreen(repo.state.value, vm, "chat", {}, {}) } }
+            compose.setContent { MobileTheme { ChatScreen(repo.state.collectAsState().value, vm, "chat", {}, {}) } }
             compose.onNodeWithTag("chat_tariff", useUnmergedTree = true).assertDoesNotExist()
             compose.onNodeWithTag("chat_more").performClick()
             compose.onNodeWithTag("chat_stats").assertDoesNotExist()

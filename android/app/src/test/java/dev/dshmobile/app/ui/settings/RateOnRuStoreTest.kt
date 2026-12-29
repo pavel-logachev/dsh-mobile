@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -37,7 +38,7 @@ class RateOnRuStoreTest {
         val repo = StaticRepository(MobileState(paired = true, hostName = "Synthetic PC", connection = ConnectionState.ONLINE))
         withViewModel(repo) { vm ->
             compose.setContent { CompositionLocalProvider(LocalContext provides Links(compose.activity, start)) {
-                MobileTheme { SettingsScreen(repo.state.value, vm, onBack = {}) }
+                MobileTheme { SettingsScreen(repo.state.collectAsState().value, vm, onBack = {}) }
             } }
             test()
         }

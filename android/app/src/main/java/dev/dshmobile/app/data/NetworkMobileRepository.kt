@@ -290,7 +290,7 @@ internal class NetworkMobileRepository(
         val connection = when (key) {
             "revoked", "unauthorized" -> ConnectionState.REVOKED
             "incompatible_protocol" -> ConnectionState.INCOMPATIBLE
-            "network_unavailable", "tls_failed", "invalid_response", "host_error", "rate_limited" -> ConnectionState.OFFLINE
+            in CONNECTION_FAILURES -> ConnectionState.OFFLINE
             else -> state.value.connection
         }
         prefetch.cancel()
@@ -321,15 +321,17 @@ internal class NetworkMobileRepository(
         return value.copy(possiblyUsedUploads = used.entries.toList().takeLast(1280).associate { it.toPair() },
             uploadProtectionUntil = maxOf(stored.uploadProtectionUntil, value.uploadProtectionUntil, if (overflow) instant + 600_000 else 0))
     }
-    private suspend fun persist(input: StoredState) {
+    /** Observers act on every published state, so a result that settles a command belongs in [publish]:
+     * a second update after this one would first show the command settled beside its old draft or error. */
+    private suspend fun persist(input: StoredState, publish: (MobileState) -> MobileState = { it }) {
         val value = protectUploads(input)
         try { store.write(value) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { safeDebugDiagnostic("state.persist", failure); throw MobileFailure("storage_failed") }
         stored = value
-        mutableState.value = state.value.copy(pending = value.pending?.presentation(), sendNotSent = value.selectedSessionId in value.notSentSessions, acceptedPrompts = value.acceptedPrompts.map { it.presentation() },
+        mutableState.value = publish(state.value.copy(pending = value.pending?.presentation(), sendNotSent = value.selectedSessionId in value.notSentSessions, acceptedPrompts = value.acceptedPrompts.map { it.presentation() },
             attachmentDrafts = value.attachmentDrafts, answerDrafts = value.answerDrafts,
-            retainedAttachmentSources = value.acceptedPrompts.flatMap { it.attachmentSources } + value.pending?.attachmentSources.orEmpty())
+            retainedAttachmentSources = value.acceptedPrompts.flatMap { it.attachmentSources } + value.pending?.attachmentSources.orEmpty()))
     }
     private fun stopObserver() {
         firstSnapshotRead?.cancel(); firstSnapshotRead = null
@@ -1040,15 +1042,20 @@ internal class NetworkMobileRepository(
                 return
             }
             // Even a malformed/lost response cannot prove no upstream admission. Never POST again.
+            var confirmed = false
             if (stored.pending != null) {
                 persist(stored.copy(pending = stored.pending?.copy(status = "uncertain")))
                 mutableState.value = state.value.copy(pending = stored.pending?.presentation(), error = "command_uncertain", busy = false)
                 if (foreground) {
-                    try { resolveLocked(reloadSnapshot = true) }
-                    catch (lookup: MobileFailure) { fail(lookup.key, lookup.retryable) }
+                    try {
+                        resolveLocked(reloadSnapshot = true)
+                        confirmed = stored.pending.let { it == null || it.status == "accepted" }
+                    } catch (lookup: MobileFailure) { fail(lookup.key, lookup.retryable) }
                 }
             }
-            if (stored.pending == null || failure.key in setOf("unauthorized", "revoked", "forbidden", "incompatible_protocol", "tls_failed", "network_unavailable", "invalid_response", "rate_limited")) fail(failure.key, failure.retryable)
+            // The host has since answered with the outcome: the lost response must not replace it with "no connection".
+            val superseded = confirmed && failure.key in CONNECTION_FAILURES
+            if (!superseded && (stored.pending == null || failure.key in setOf("unauthorized", "revoked", "forbidden", "incompatible_protocol", "tls_failed", "network_unavailable", "invalid_response", "rate_limited"))) fail(failure.key, failure.retryable)
         }
         mutableState.value = state.value.copy(busy = false)
         if (foreground && state.value.connection == ConnectionState.ONLINE) startObserver()
@@ -1083,13 +1090,13 @@ internal class NetworkMobileRepository(
                     val drafts = stored.drafts.toMutableMap()
                     if (drafts[command.sessionId] == command.text) drafts.remove(command.sessionId)
                     persist(stored.copy(pending = null, acceptedPrompts = boundedLocalPrompts(stored.acceptedPrompts + admitted), drafts = drafts,
-                        attachmentDrafts = withoutConfirmedAttachments(command)))
-                    command.sessionId?.let { if (liveDrafts[it]?.text == command.text) liveDrafts.remove(it) }
-                    mutableState.value = state.value.copy(draft = draftFor(stored.selectedSessionId), error = null)
+                        attachmentDrafts = withoutConfirmedAttachments(command))) {
+                        command.sessionId?.let { id -> if (liveDrafts[id]?.text == command.text) liveDrafts.remove(id) }
+                        it.copy(draft = draftFor(stored.selectedSessionId), error = null)
+                    }
                 } else if (command.kind in setOf("queue", "rename", "model", "answer")) {
                     val answeredKey = if (command.kind == "answer") dev.dshmobile.app.model.questionDraftKey(requireNotNull(command.sessionId), requireNotNull(command.callId)) else null
-                    persist(stored.copy(pending = null, answerDrafts = if (answeredKey != null) stored.answerDrafts - answeredKey else stored.answerDrafts))
-                    mutableState.value = state.value.copy(error = null)
+                    persist(stored.copy(pending = null, answerDrafts = if (answeredKey != null) stored.answerDrafts - answeredKey else stored.answerDrafts)) { it.copy(error = null) }
                 } else {
                     persist(stored.copy(pending = command.copy(status = "accepted")))
                     mutableState.value = state.value.copy(pending = stored.pending?.presentation(), error = null)
@@ -1097,9 +1104,8 @@ internal class NetworkMobileRepository(
             }
             "rejected" -> {
                 // Trustworthy rejection releases admission. Exact draft is retained for explicit edits.
-                persist(stored.copy(pending = null))
+                persist(stored.copy(pending = null)) { it.copy(error = "command_rejected") }
                 cleanupWatch(command.requestId)
-                mutableState.value = state.value.copy(pending = null, error = "command_rejected")
             }
             else -> {
                 // A pending lookup cannot undo an earlier unknown-delivery warning.
@@ -1146,9 +1152,10 @@ internal class NetworkMobileRepository(
         val drafts = stored.drafts.toMutableMap()
         if (prompt && drafts[command.sessionId] == command.text) drafts.remove(command.sessionId)
         persist(stored.copy(pending = if (prompt || cancelled) null else command, acceptedPrompts = boundedLocalPrompts(accepted), drafts = drafts,
-            attachmentDrafts = if (prompt) withoutConfirmedAttachments(command) else stored.attachmentDrafts))
-        if (prompt && command?.sessionId != null && liveDrafts[command.sessionId]?.text == command.text) liveDrafts.remove(command.sessionId)
-        mutableState.value = state.value.copy(draft = draftFor(stored.selectedSessionId), error = if (prompt || cancelled) null else state.value.error)
+            attachmentDrafts = if (prompt) withoutConfirmedAttachments(command) else stored.attachmentDrafts)) {
+            if (prompt && command?.sessionId != null && liveDrafts[command.sessionId]?.text == command.text) liveDrafts.remove(command.sessionId)
+            it.copy(draft = draftFor(stored.selectedSessionId), error = if (prompt || cancelled) null else it.error)
+        }
     }
     // Storage bound is independent of admission. Only old non-blocking notices may be trimmed.
     private fun boundedLocalPrompts(prompts: List<StoredCommand>): List<StoredCommand> {
@@ -1190,8 +1197,7 @@ internal class NetworkMobileRepository(
             drafts.remove(command.sessionId)
             command.sessionId?.let { liveDrafts.remove(it) }
         }
-        persist(stored.copy(pending = null, drafts = drafts))
-        mutableState.value = state.value.copy(pending = null, draft = draftFor(stored.selectedSessionId), error = null)
+        persist(stored.copy(pending = null, drafts = drafts)) { it.copy(draft = draftFor(stored.selectedSessionId), error = null) }
     }
     override suspend fun resolvePending() = action {
         restoreLocked()
@@ -1439,7 +1445,10 @@ internal class NetworkMobileRepository(
         removeHistoryListener?.invoke(); removeHistoryListener = null
         repositoryJob.cancel()
     }
-    private companion object { const val MAX_LOCAL_PROMPTS = 32 }
+    private companion object {
+        const val MAX_LOCAL_PROMPTS = 32
+        val CONNECTION_FAILURES = setOf("network_unavailable", "tls_failed", "invalid_response", "host_error", "rate_limited")
+    }
 
     private fun validateStoredCommand(command: StoredCommand) {
         if (!validRequestId(command.requestId) || command.kind !in setOf("send", "create", "cancel", "queue", "rename", "model", "answer") ||

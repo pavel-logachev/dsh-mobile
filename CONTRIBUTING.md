@@ -14,6 +14,7 @@ Host checks, from `host/`:
 
 ```sh
 npm ci
+npm ci --prefix ../relay # host tests import the neighboring relay
 npm run build
 npm test
 ```

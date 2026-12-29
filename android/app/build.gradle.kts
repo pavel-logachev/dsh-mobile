@@ -45,6 +45,22 @@ android {
     }
 }
 
+// Left alone, Robolectric downloads its Android images inside the running tests: one attempt, no retry, no Gradle cache.
+// Gradle fetches the same files beforehand, and the tests themselves need no network.
+val robolectricImages = tasks.register<Sync>("robolectricImages") {
+    // API 28, 35 and 36, as the tests use. Robolectric 4.16.1 expects exactly these versions: change them only with it.
+    // Separate configurations: these are versions of one module, and a single one would keep only the newest.
+    from(listOf("9-robolectric-4913185-2-i7", "15-robolectric-13954326-i7", "16-robolectric-13921718-i7").map { version ->
+        configurations.detachedConfiguration(dependencies.create("org.robolectric:android-all-instrumented:$version")).apply { isTransitive = false }
+    })
+    into(layout.buildDirectory.dir("robolectric-images"))
+}
+tasks.withType<Test>().configureEach {
+    inputs.files(robolectricImages).withPropertyName("robolectricImages").withPathSensitivity(PathSensitivity.NAME_ONLY)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric-images").get().asFile.path)
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

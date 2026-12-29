@@ -1,6 +1,8 @@
 package dev.dshmobile.app.data
 
+import dev.dshmobile.app.InPlaceDispatcher
 import dev.dshmobile.app.model.ConnectionState
+import dev.dshmobile.app.model.MobileState
 import dev.dshmobile.app.model.ModelSelection
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -1961,6 +1963,82 @@ class RepositoryTest {
             } finally { release.countDown(); send.await() }
         }
     }
+    /** The first state published after the send stopped being pending. */
+    private suspend fun settledState(repo: NetworkMobileRepository, scope: CoroutineScope, block: suspend () -> Unit): MobileState {
+        val published = CopyOnWriteArrayList<MobileState>()
+        val watching = scope.launch(InPlaceDispatcher) { repo.state.collect { published += it } }
+        try { block() } finally { watching.cancel() }
+        return published[published.indexOfLast { it.pending != null } + 1]
+    }
+    @Test fun `accepted send is never shown beside its own text in the editor`() = runBlocking {
+        withRepository { repo, _, fixture, scope ->
+            fixture.message = { json("""{"requestId":"${requestId(it)}","status":"accepted","updatedAt":20}""") }
+            val settled = settledState(repo, scope) { repo.sendMessage("Synthetic accepted") }
+            assertEquals("Synthetic accepted", settled.acceptedPrompts.single().text)
+            assertEquals("", settled.draft)
+        }
+    }
+    @Test fun `rejected send is never shown without its reason`() = runBlocking {
+        withRepository { repo, _, fixture, scope ->
+            fixture.message = { json("""{"requestId":"${requestId(it)}","status":"rejected","updatedAt":20}""", 400) }
+            fixture.receipt = { id -> json("""{"requestId":"$id","status":"rejected","updatedAt":21}""") }
+            val settled = settledState(repo, scope) { repo.sendMessage("Synthetic rejected") }
+            assertEquals("command_rejected", settled.error)
+            assertEquals("Synthetic rejected", settled.draft)
+        }
+    }
+    @Test fun `uncertain send found in the chat or abandoned clears the editor in the same update`() = runBlocking {
+        withRepository { repo, _, fixture, scope ->
+            val found = settledState(repo, scope) {
+                repo.sendMessage("Synthetic uncertain")
+                fixture.snapshotText = snapshot("""[{"id":"user","role":"user","text":"Synthetic uncertain","createdAt":20,"requestId":"${repo.state.value.pending!!.requestId}"}]""", cursor = 2)
+                repo.refresh()
+            }
+            assertEquals("", found.draft); assertNull(found.error)
+            val abandoned = settledState(repo, scope) { repo.sendMessage("Synthetic abandoned"); repo.abandonPending() }
+            assertEquals("", abandoned.draft); assertNull(abandoned.error)
+        }
+    }
+    /** The response is lost, then the receipt lookup and the chat read succeed: the host did answer. */
+    private fun lostThenConfirmed(receipt: (String) -> String, block: suspend (NetworkMobileRepository, Fixture) -> Unit) = runBlocking {
+        withRepository(retryDelay = { error("A confirmed command needs no reconnect") }) { repo, _, fixture, scope ->
+            val lost = { _: RecordedRequest -> MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
+            fixture.message = lost; fixture.create = lost
+            fixture.receipt = { id -> json(receipt(id)) }
+            val connections = CopyOnWriteArrayList<ConnectionState>()
+            val watching = scope.launch(InPlaceDispatcher) { repo.state.collect { connections += it.connection } }
+            try { block(repo, fixture) } finally { watching.cancel() }
+            assertEquals(setOf(ConnectionState.ONLINE), connections.toSet())
+            assertFalse(repo.state.value.busy); assertFalse(repo.state.value.snapshotStale)
+            assertEquals("Never sent twice", 1, fixture.mutations.size)
+        }
+    }
+    @Test fun `lost response confirmed as accepted shows the sent message and no connection error`() =
+        lostThenConfirmed({ """{"requestId":"$it","status":"accepted","updatedAt":21}""" }) { repo, _ ->
+            repo.sendMessage("Synthetic lost but accepted")
+            assertNull(repo.state.value.pending); assertNull(repo.state.value.error)
+            assertEquals("Synthetic lost but accepted", repo.state.value.acceptedPrompts.single().text)
+            assertEquals("", repo.state.value.draft)
+        }
+    @Test fun `lost response confirmed as rejected shows the rejection and keeps the text`() =
+        lostThenConfirmed({ """{"requestId":"$it","status":"rejected","updatedAt":21}""" }) { repo, _ ->
+            repo.sendMessage("Synthetic lost and rejected")
+            assertNull(repo.state.value.pending); assertEquals("command_rejected", repo.state.value.error)
+            assertTrue(repo.state.value.acceptedPrompts.isEmpty())
+            assertEquals("Synthetic lost and rejected", repo.state.value.draft)
+        }
+    @Test fun `lost create response confirmed as accepted opens the created chat`() =
+        lostThenConfirmed({ """{"requestId":"$it","status":"accepted","updatedAt":21,"result":{"sessionId":"other"}}""" }) { repo, _ ->
+            repo.createSession("workspace")
+            assertNull(repo.state.value.error); assertEquals("other", repo.state.value.snapshot?.session?.id)
+        }
+    @Test fun `lost cancel response confirmed as accepted waits for the stop without a connection error`() =
+        lostThenConfirmed({ """{"requestId":"$it","status":"accepted","updatedAt":21}""" }) { repo, fixture ->
+            fixture.snapshotText = snapshot(running = true, cursor = 7)
+            repo.selectSession("chat")
+            repo.cancelRun()
+            assertEquals("accepted", repo.state.value.pending?.status); assertNull(repo.state.value.error)
+        }
     @Test fun `pending cancel settles without another snapshot event or POST`() = runBlocking {
         withRepository { repo, store, fixture, _ ->
             fixture.snapshotText = snapshot(running = true, cursor = 7)
@@ -2244,7 +2322,12 @@ class RepositoryTest {
     @Test fun `review r3 cancelled queued manual does not start network or rearm`() = runBlocking {
         withRepository { repo, _, fixture, _ ->
             val entered = CompletableDeferred<Unit>(); val release = java.util.concurrent.CountDownLatch(1)
-            fixture.metadataGate = { entered.complete(Unit); release.await(4, TimeUnit.SECONDS); Unit }
+            // Metadata reads start in parallel and the second manual refresh cancels the first one's reads:
+            // it is admitted only when its own capabilities request arrived, not any of them.
+            fixture.metadataGate = {
+                if (fixture.requests.count { it.path == "/v1/capabilities" } == 2) entered.complete(Unit)
+                release.await(4, TimeUnit.SECONDS)
+            }
             val active = async(start = CoroutineStart.UNDISPATCHED) { repo.manualReconnect("chat") }
             try {
                 withTimeout(2000) { entered.await() }
